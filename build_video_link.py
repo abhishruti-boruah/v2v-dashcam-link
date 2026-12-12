@@ -22,8 +22,8 @@ def build(destination):
             for directory, extension in (("Videos", "mp4"), ("03_Detection_Reports/VideoIndex", "csv")):
                 source = ROOT / directory / f"{stem}.{extension}"
                 command.extend(["--add-data", f"{source};{directory}"])
-        for model in ("road_users.onnx", "pothole_demo.onnx"):
-            command.extend(["--add-data", f"{ROOT / 'Models' / model};Models"])
+        for asset in ("road_users.onnx", "pothole_demo.onnx", "pothole_roads.onnx", "pothole_roads.LICENSE.txt"):
+            command.extend(["--add-data", f"{ROOT / 'Models' / asset};Models"])
         subprocess.run([*command, str(ROOT / "video_link.py")], check=True)
 
 

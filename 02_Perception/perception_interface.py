@@ -46,8 +46,8 @@ def detector_with_weights(path):
     labels = {i: aliases.get(name, name) for i, name in labels.items()}
     base = Detector()
     base.networks = [
-        (net, {i: name for i, name in names.items() if name not in labels.values()})
-        for net, names in base.networks if set(names.values()).difference(labels.values())
+        (net, {i: name for i, name in names.items() if name not in labels.values()}, threshold)
+        for net, names, threshold in base.networks if set(names.values()).difference(labels.values())
     ]
 
     def detect(frame):

@@ -14,7 +14,8 @@ from video_hazards import ALERT_REASONS, DESCRIPTIONS
 FIELDS = ("round", "sender", "receiver", "clip", "frame", "video_time_s", "object_type",
           "track_id", "confidence", "status", "reason", "attempts", "ack_ms", "hazard_type", "message_id",
           "x_min", "y_min", "x_max", "y_max", "receiver_action", "receiver_reason",
-          "road_context", "age_bound_ms", "driver_advisory", "event_id", "is_update")
+          "road_context", "age_bound_ms", "driver_advisory", "event_id", "is_update",
+          "road", "lane", "heading", "bearing_deg", "hazard_m", "distance_ahead_m", "sources")
 
 
 def alert_rows(links):

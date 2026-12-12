@@ -11,7 +11,7 @@ import cv2
 
 from motion_analysis import BOX_COLUMNS, motion_rows
 from road_classes import category
-from road_detection import MODELS, ROOT, scan_video, video_info
+from road_detection import MODELS, MODEL_SPECS, ROOT, scan_video, video_info
 from semantic_hazard_detection import rapid_central_approach
 from video_hazards import CameraEvidence, MIN_WARN_SCORE, needs_stronger_evidence, visible
 
@@ -77,8 +77,8 @@ def prepare_clip(path, cache, progress=None):
     for sample_clip in CLIPS.values():
         if sample_clip.video_hash == video_hash:
             return sample_clip
-    model_key = "".join(digest(MODELS / name) for name in ("road_users.onnx", "pothole_demo.onnx"))
-    version = hashlib.sha256(("iou-v1:" + model_key).encode()).hexdigest()[:16]
+    model_key = "".join(digest(MODELS / name) for name in MODEL_SPECS)
+    version = hashlib.sha256(("pothole-ensemble-v1:" + model_key).encode()).hexdigest()[:16]
     tracks = cache / f"{version}-{video_hash}.csv"
     checksum = tracks.with_suffix(".sha256")
     if not (tracks.is_file() and checksum.is_file() and digest(tracks) == checksum.read_text().strip()):
@@ -162,6 +162,14 @@ class CameraPlayback:
         elif needs_stronger_evidence(report):
             self.awaiting_confirmation.add(key)
         return report
+
+    def join_at(self, seconds):
+        """Start a newly joined camera here, without publishing past detections."""
+        target = min(int(seconds * self.fps), self.count - 1)
+        if not self.capture.set(cv2.CAP_PROP_POS_FRAMES, target):
+            raise ValueError("Could not seek to the current session time.")
+        self.frame = target
+        self.image = None
 
     def advance(self, seconds):
         target = min(int(seconds * self.fps) + 1, self.count)

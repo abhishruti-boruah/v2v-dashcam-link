@@ -1,11 +1,10 @@
-"""Exchange warnings from two real recordings, including locally imported videos."""
+"""Exchange warnings from two or three real recordings, including locally imported videos."""
 
 from collections import Counter
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import ExitStack
 from ipaddress import IPv4Address
 from pathlib import Path
-import socket
 import sys
 from threading import Event
 import tkinter as tk
@@ -22,47 +21,10 @@ from video_hazards import DESCRIPTIONS, HAZARDS
 from video_peer import PORT, VideoPeer
 from video_review import alert_rows, export_rows, observation_rows, preview_frame
 from video_relevance import ROAD_CONTEXTS
-
-
-BACKGROUND = "#101820"
-PANEL = "#1A2631"
-INACTIVE = "#263641"
-TEXT = "#F3F6F8"
-MUTED = "#B0C0CC"
-GREEN = "#68E2BC"
-AMBER = "#FFC36D"
-FONT = "Segoe UI"
-
-
-def label(parent, text, size=15, color=TEXT, bold=False):
-    return tk.Label(parent, text=text, bg=parent["bg"], fg=color, anchor="w", bd=0,
-                    font=(FONT, -size, "bold" if bold else "normal"))
-
-
-def button(parent, text, command, primary=False):
-    return tk.Button(parent, text=text, command=command, cursor="hand2", bd=0, padx=18, pady=9,
-                     font=(FONT, -15, "bold"), bg=GREEN if primary else INACTIVE,
-                     fg=BACKGROUND if primary else TEXT, activebackground=TEXT, activeforeground=BACKGROUND)
-
-
-def clock_text(seconds):
-    return f"{int(seconds) // 60:02d}:{int(seconds) % 60:02d}"
-
-
-def short_name(name, limit=28):
-    return name if len(name) <= limit else name[:limit - 9] + "…" + name[-8:]
-
-
-def class_counts(counts):
-    return f"Vehicles {counts['vehicle']}    ·    People {counts['pedestrian']}    ·    Potholes {counts['pothole']}"
-
-
-def local_addresses():
-    try:
-        addresses = socket.gethostbyname_ex(socket.gethostname())[2]
-    except OSError:
-        addresses = []
-    return "   /   ".join(ip for ip in addresses if not ip.startswith(("127.", "169.254."))) or "Check Wi-Fi"
+from video_fleet import FleetPeer, VideoRoom
+from fleet_ui import FleetPanel, FleetSetup
+from video_widgets import (AMBER, BACKGROUND, FONT, GREEN, INACTIVE, MUTED, PANEL, TEXT,
+                           button, class_counts, clock_text, label, local_addresses, short_name)
 
 
 def preview_images(width):
@@ -269,10 +231,12 @@ class ReviewWindow:
         counts = Counter(row["status"] for row in self.events)
         warnings = sum(row["receiver_action"] == "WARN" for row in self.events)
         frames = "    ".join(f"V{link.vehicle} frame {link.camera.frame}" for link in self.links)
-        incoming = f"{counts['Received']} incoming    " if len(self.links) == 1 else ""
+        incoming = f"{counts['Received']} incoming    " if counts['Received'] else ""
+        merged = sum(row["receiver_action"] == "MERGED" for row in self.events)
         self.summary.configure(text=f"{frames}     ·     {incoming}{counts['Delivered']} delivered    "
                                f"{counts['Pending']} pending    {counts['Unconfirmed']} unconfirmed"
-                               f"     ·     {warnings} driver warning{'s' if warnings != 1 else ''}")
+                               f"     ·     {warnings} driver warning{'s' if warnings != 1 else ''}"
+                               + (f"    {merged} merged" if merged else ""))
         if not self.events:
             self.history = False
         self.show(self.history)
@@ -341,7 +305,11 @@ class ReviewWindow:
             self.photo.configure(image="", text="The video stays on the other laptop.")
         lines = []
         if decision:
-            lines.append(f"Demo   ·   {ROAD_CONTEXTS[row['road_context']]}")
+            if row["road_context"] == "SIMULATED":
+                lines.append(f"Demo   ·   Road {row['road']}   ·   Lane {row['lane']}   ·   {row['hazard_m']} m")
+                lines.append(f"{row['sources']}   ·   Relative position {row['distance_ahead_m']:+.1f} m")
+            else:
+                lines.append(f"Demo   ·   {ROAD_CONTEXTS[row['road_context']]}")
             lines.append(f"Sender   ·   {row['reason']}")
             lines.append(f"Age bound at receipt   {row['age_bound_ms']} ms")
         if row.get("attempts"):
@@ -370,7 +338,7 @@ class ReviewWindow:
 class VideoLinkApp:
     def __init__(self, root):
         self.root = root
-        root.title("V2V  •  Dashcam link")
+        root.title("V2V  •  Dashcam link  ·  2 or 3 vehicles")
         root.configure(bg=BACKGROUND)
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -380,7 +348,10 @@ class VideoLinkApp:
         self.cancel_scan = Event()
         self.scan = None
         self.mode = 0
-        self.selected = {1: "pothole", 2: "pedestrian"}
+        self.selected = {1: "pothole", 2: "pedestrian", 3: "vehicle"}
+        self.fleet = False
+        self.group = FleetSetup(self, APP_DIR / "Videos")
+        self.room = None
         self.address = tk.StringVar()
         self.road_choice = tk.StringVar(value=ROAD_CONTEXTS["UNKNOWN"])
         self.links = []
@@ -396,6 +367,7 @@ class VideoLinkApp:
             self.root.after_cancel(self.timer)
             self.timer = None
         self.resources.close()
+        self.room = None
         self.links.clear()
         for child in self.root.winfo_children():
             child.destroy()
@@ -423,8 +395,18 @@ class VideoLinkApp:
         self.clear()
         body = tk.Frame(self.root, bg=BACKGROUND)
         body.pack(padx=26, pady=22)
-        label(body, "Dashcam link", 29, TEXT, True).pack(anchor="w")
+        header = tk.Frame(body, bg=BACKGROUND)
+        header.pack(fill="x")
+        label(header, "Dashcam link", 29, TEXT, True).pack(side="left")
+        for n in (3, 2):
+            tab = button(header, f"{n} vehicles", lambda count=n: self.set_count(count),
+                         primary=self.fleet == (n == 3))
+            tab.configure(padx=12, pady=6)
+            tab.pack(side="right", padx=2)
         label(body, "Every video checks for vehicles, pedestrians and potholes.", 16, MUTED).pack(anchor="w", pady=(2, 15))
+        if self.fleet:
+            self.group.draw(body)
+            return
         tabs = tk.Frame(body, bg=BACKGROUND)
         tabs.pack(fill="x", pady=(0, 10))
         self.tabs = []
@@ -435,6 +417,10 @@ class VideoLinkApp:
         self.form = tk.Frame(body, bg=BACKGROUND)
         self.form.pack(fill="x")
         self.choose_mode(self.mode)
+
+    def set_count(self, count):
+        self.fleet = count == 3
+        self.setup()
 
     def choose_mode(self, mode):
         self.mode = mode
@@ -485,6 +471,13 @@ class VideoLinkApp:
         self.center()
 
     def choose_clip(self, vehicle, kind):
+        if self.fleet:
+            for other in self.group.local:
+                if vehicle != other and self.selected[other] == kind:
+                    self.selected[other] = self.selected[vehicle]
+            self.selected[vehicle] = kind
+            self.group.refresh()
+            return
         other = 3 - vehicle
         if self.mode == 0 and self.selected[other] == kind:
             self.selected[other] = self.selected[vehicle]
@@ -500,9 +493,10 @@ class VideoLinkApp:
             selected = self.selected[vehicle] == kind
             choice.configure(bg=GREEN if selected else INACTIVE, fg=BACKGROUND if selected else TEXT)
 
-    def browse(self, vehicle):
-        path = filedialog.askopenfilename(parent=self.root, title=f"Choose Vehicle {vehicle} recording",
-                                          filetypes=[("Videos", "*.mp4 *.avi *.mkv *.mov *.m4v *.webm"), ("All files", "*.*")])
+    def browse(self, vehicle, path=None):
+        if path is None:
+            path = filedialog.askopenfilename(parent=self.root, title=f"Choose Vehicle {vehicle} recording",
+                                              filetypes=[("Videos", "*.mp4 *.avi *.mkv *.mov *.m4v *.webm"), ("All files", "*.*")])
         if not path:
             return
         self.clear()
@@ -557,24 +551,32 @@ class VideoLinkApp:
     def start(self):
         try:
             host = None
-            if self.mode == 2:
+            local = self.group.local if self.fleet else ((self.mode,) if self.mode else (1, 2))
+            if 1 not in local:
                 address = IPv4Address(self.address.get().strip())
                 if address.is_unspecified or address.is_multicast or str(address) == "255.255.255.255":
                     raise ValueError("Enter the IPv4 address shown on Vehicle 1.")
                 host = (str(address), PORT)
             self.clear()
-            road_context = next(key for key, name in ROAD_CONTEXTS.items() if name == self.road_choice.get())
             logs = APP_DIR / "03_Detection_Reports" / "VideoLink"
             logs.mkdir(parents=True, exist_ok=True)
-            for vehicle in ([self.mode] if self.mode else [1, 2]):
+            if self.fleet and 1 in local:
+                self.room = VideoRoom(self.group.plan(), **({} if len(local) == 3 else {"bind": "0.0.0.0", "port": PORT}))
+                self.resources.callback(self.room.close)
+                host = ("127.0.0.1", self.room.connection.getsockname()[1])
+            for vehicle in local:
                 camera = CameraPlayback(self.clips[self.selected[vehicle]])
                 self.resources.callback(camera.close)
-                options = {} if self.mode else {"bind": "127.0.0.1", "port": 0}
-                link = VideoPeer(vehicle, camera, logs / f"vehicle-{vehicle}.jsonl", host=host,
-                                 road_context=road_context, **options)
+                if self.fleet:
+                    link = FleetPeer(vehicle, camera, logs / f"fleet-{vehicle}.jsonl", host)
+                else:
+                    context = next(key for key, name in ROAD_CONTEXTS.items() if name == self.road_choice.get())
+                    options = {} if self.mode else {"bind": "127.0.0.1", "port": 0}
+                    link = VideoPeer(vehicle, camera, logs / f"vehicle-{vehicle}.jsonl", host=host,
+                                     road_context=context, **options)
+                    host = link.connection.getsockname()
                 self.resources.callback(link.close)
                 self.links.append(link)
-                host = link.connection.getsockname()
             self.show_feeds()
         except (OSError, ValueError, cv2.error) as error:
             self.fail(error)
@@ -590,22 +592,27 @@ class VideoLinkApp:
         self.connection_label = label(top, "", 16, GREEN, True)
         self.connection_label.pack(side="left", padx=14)
         self.action = button(top, "Play", self.play_pause, True)
-        if self.mode != 2:
+        if self.links[0].vehicle == 1:
             self.action.pack(side="right")
         button(top, "Review", self.review).pack(side="right", padx=7)
         middle = tk.Frame(self.root, bg=BACKGROUND)
         middle.pack(padx=12)
         max_width = min((self.screen_height - 486) * 16 // 9, (self.screen_width - 90) // len(self.links))
         width = min(760 if not self.mode else 1040, max_width)
-        self.panels = [CameraPanel(middle, link, width) for link in self.links]
+        panel = CameraPanel
+        if self.fleet:
+            panel = FleetPanel
+            width = min(990, max(310, (self.screen_height - 510) * 16 // 9),
+                        (self.screen_width - 86) // len(self.links))
+        self.panels = [panel(middle, link, width) for link in self.links]
         self.status = label(self.root, "", 15, MUTED)
         self.status.pack(anchor="w", padx=22, pady=14)
-        self.autoplay = self.mode == 0
+        self.autoplay = len(self.links) == 3 if self.fleet else self.mode == 0
         self.tick()
         self.center()
 
     def toggle_key(self, event):
-        if self.links and self.mode != 2 and not isinstance(event.widget, tk.Button):
+        if self.links and self.links[0].vehicle == 1 and not isinstance(event.widget, tk.Button):
             self.play_pause()
 
     def review(self):
@@ -613,21 +620,50 @@ class VideoLinkApp:
             self.review_window.window.lift()
             self.review_window.refresh()
             return
-        host = self.links[0]
-        if host.vehicle == 1 and host.playing:
+        host = self.room or self.links[0]
+        if self.links[0].vehicle == 1 and host.playing:
             host.control(False)
         self.review_window = ReviewWindow(self)
 
     def play_pause(self):
-        link = self.links[0]
+        link = self.room or self.links[0]
         link.control(not link.playing, replay=link.position >= link.duration)
+
+    def fleet_status(self):
+        link = self.links[0]
+        if self.autoplay and all(len(peer.members) == 3 and peer.connected for peer in self.links):
+            self.autoplay = False
+            self.room.control(True)
+        members = " ↔ ".join(f"V{n}" for n in sorted(link.members))
+        connected = link.connected
+        text = f"{members}   ·   Connected" if connected else "Waiting for another vehicle"
+        self.connection_label.configure(text=text, fg=GREEN if connected else AMBER)
+        problem = next((p.problem for p in self.links if p.problem), "")
+        if self.room:
+            hint = "Space to play or pause"
+            if len(self.links) < 3:
+                hint = f"Host   {self.group.host_address}    ·    Play with 2 or 3 vehicles"
+            action = "Pause" if self.room.playing else "Play"
+            if self.room.position >= self.room.duration:
+                action = "Replay"
+            self.action.configure(text=action, state="normal" if self.room.connected else "disabled")
+        else:
+            hint = "V1 controls playback" if connected else "Waiting for V1. Check the host’s Wi-Fi address."
+        self.status.configure(text=problem or f"{hint}    ·    Simulated positions    ·    Review for details",
+                              fg=AMBER if problem else MUTED)
 
     def tick(self):
         self.timer = None
         try:
+            if self.room:
+                self.room.update()
             for panel in self.panels:
                 panel.link.update()
                 panel.update()
+            if self.fleet:
+                self.fleet_status()
+                self.timer = self.root.after(12, self.tick)
+                return
         except (OSError, ValueError, cv2.error) as error:
             self.fail(error)
             return

@@ -6,13 +6,15 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 import v2v_demo
 from motion_analysis import motion_rows, write_motion_report
 from video_clips import CLIPS, CameraPlayback, prepare_clip
 from video_hazards import HAZARDS, CameraEvidence, visible, write_camera_events
-from road_detection import Tracker
+from road_detection import Detector, Tracker
 from video_peer import VideoPeer
 from video_review import alert_rows, export_rows, observation_rows, preview_frame
 
@@ -464,6 +466,22 @@ class VideoLinkTests(unittest.TestCase):
         check(range(750, 718, -4))  # Entirely outside.
         check(range(690, 658, -4), height=90)  # Small distant box.
         check(range(690, 658, -4), weak_frame=4)  # Insufficient continuous evidence.
+
+    def test_supplemental_potholes_merge_before_tracking(self):
+        def network(rows):
+            net = Mock()
+            net.forward.return_value = np.array(rows, dtype=np.float32).T[None, :, :]
+            return net
+
+        # Each row gives the center, dimensions and class scores at model resolution.
+        road_users = network([[300, 350, 80, 40, 0.1]])
+        road_damage = network([[300, 350, 80, 40, 0.47]])
+        potholes = network([[301, 350, 80, 40, 0.88], [450, 355, 70, 40, 0.79],
+                            [200, 360, 40, 30, 0.51]])
+        with patch("road_detection.cv2.dnn.readNetFromONNX", side_effect=[road_users, road_damage, potholes]):
+            detector = Detector()
+        found = list(detector(np.zeros((640, 640, 3), dtype=np.uint8)))
+        self.assertEqual([(name, score) for name, score, _ in found], [("pothole", 0.88), ("pothole", 0.79)])
 
     def test_overlapping_objects_keep_independent_track_ids(self):
         tracker = Tracker()

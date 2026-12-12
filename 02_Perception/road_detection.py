@@ -1,4 +1,4 @@
-"""Run both YOLO detectors on every decoded frame, independent of the recording name."""
+"""Detect road users and potholes on decoded frames, independent of the recording name."""
 
 import csv
 from dataclasses import dataclass
@@ -17,6 +17,11 @@ MODELS = ROOT / "Models"
 ROAD_DAMAGE = {0: "pothole"}  # Other outputs are cracks and manholes.
 INPUT_SIZE = 640
 DETECTION_THRESHOLD = 0.25
+MODEL_SPECS = {
+    "road_users.onnx": (ROAD_USERS, DETECTION_THRESHOLD),
+    "pothole_demo.onnx": (ROAD_DAMAGE, DETECTION_THRESHOLD),
+    "pothole_roads.onnx": ({0: "pothole"}, 0.60),
+}
 
 
 def prepare_image(frame):
@@ -29,20 +34,20 @@ def prepare_image(frame):
     return cv2.dnn.blobFromImage(padded, 1 / 255, swapRB=True), scale, left, top
 
 
-def decode(predictions, names, transform, width, height):
+def decode(predictions, names, transform, width, height, threshold=DETECTION_THRESHOLD):
     scale, left, top = transform
     scores = predictions[:, 4:]
     # Keep the best class across the whole network before selecting target labels.
     classes = scores.argmax(axis=1)
     confidences = scores[np.arange(len(scores)), classes]
     for class_id, label in names.items():
-        selected = (classes == class_id) & (confidences >= DETECTION_THRESHOLD)
+        selected = (classes == class_id) & (confidences >= threshold)
         if not selected.any():
             continue
         boxes = predictions[selected, :4].copy()
         boxes[:, :2] -= boxes[:, 2:] / 2
         probs = confidences[selected].tolist()
-        for i in cv2.dnn.NMSBoxes(boxes.tolist(), probs, DETECTION_THRESHOLD, 0.5):
+        for i in cv2.dnn.NMSBoxes(boxes.tolist(), probs, threshold, 0.5):
             x, y, w, h = boxes[i]
             x1 = max(0, round((float(x) - left) / scale))
             y1 = max(0, round((float(y) - top) / scale))
@@ -57,16 +62,27 @@ class Detector:
         # Limit CPU contention with the Tk window during first-time indexing.
         cv2.setNumThreads(4)
         self.networks = [
-            (cv2.dnn.readNetFromONNX(str(MODELS / filename)), names)
-            for filename, names in (("road_users.onnx", ROAD_USERS), ("pothole_demo.onnx", ROAD_DAMAGE))
+            (cv2.dnn.readNetFromONNX(str(MODELS / filename)), names, threshold)
+            for filename, (names, threshold) in MODEL_SPECS.items()
         ]
 
     def __call__(self, frame):
         height, width = frame.shape[:2]
         blob, *transform = prepare_image(frame)
-        for net, names in self.networks:
+        potholes = []
+        for net, names, threshold in self.networks:
             net.setInput(blob)
-            yield from decode(net.forward()[0].T, names, transform, width, height)
+            for detection in decode(net.forward()[0].T, names, transform, width, height, threshold):
+                if detection[0] == "pothole":
+                    potholes.append(detection)
+                else:
+                    yield detection
+        # Two networks can locate the same hole. Track the strongest box once.
+        kept = []
+        for detection in sorted(potholes, key=lambda item: item[1], reverse=True):
+            if all(overlap(detection[2], box) <= 0.5 for box in kept):
+                kept.append(detection[2])
+                yield detection
 
 
 def overlap(a, b):

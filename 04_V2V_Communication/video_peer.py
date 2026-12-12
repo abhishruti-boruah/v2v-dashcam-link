@@ -62,7 +62,102 @@ def valid_event(packet):
     )
 
 
-class VideoPeer:
+class DatagramReceiver:
+    def receive(self, now):
+        for _ in range(64):
+            try:
+                payload, address = self.connection.recvfrom(65535)
+            except BlockingIOError:
+                break
+            except ConnectionResetError:
+                # Windows may report an unreachable peer before both programs start.
+                continue
+            if len(payload) > 2048:
+                continue
+            try:
+                packet = json.loads(payload)
+            except (ValueError, RecursionError):
+                continue
+            self.process(packet, address, now)
+
+
+class ReportEndpoint(DatagramReceiver):
+    """Shared UDP socket, per-message delivery timers, receipt logs and replay cleanup."""
+
+    def open_endpoint(self, bind, port, log_path):
+        self.delivery = {}
+        self.pending = {}
+        self.received = {}
+        self.sent = {}
+        self.delivered = set()
+        self.problem = ""
+        self.connection = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            self.connection.bind((bind, port if self.vehicle == 1 else 0))
+            self.connection.setblocking(False)
+            self.log = log_path.open("a", encoding="utf-8")
+        except OSError:
+            self.connection.close()
+            raise
+
+    def record(self, action, packet, **details):
+        row = {**packet, "action": action, "logged_at_s": time(), "peer_address": self.peer, **details}
+        self.log.write(json.dumps(row) + "\n")
+        self.log.flush()
+
+    def finish_pending(self, reason):
+        for message_id, delivery in self.pending.items():
+            self.record("unconfirmed", self.sent[message_id], attempts=delivery.attempts, reason=reason)
+        self.pending.clear()
+
+    def restart(self, round_number):
+        self.finish_pending("session reset")
+        self.camera.reset()
+        self.position = 0
+        self.round = round_number
+        self.delivery.clear()
+        self.agent.reset()
+        self.peer_decisions.clear()
+        self.received.clear()
+        self.sent.clear()
+        self.delivered.clear()
+        self.next_sync = 0
+
+    def accept_receipt(self, message_id, now, decision):
+        delivery = self.pending[message_id]
+        if delivery.expired(now):
+            return
+        self.pending.pop(message_id)
+        delivery.ack_ms = round(1000 * (now - delivery.started), 1)
+        self.delivered.add(message_id)
+        # A peer's decision describes its driver only. It cannot command ours.
+        if decision:
+            self.peer_decisions[message_id] = decision
+        self.record("delivered", self.sent[message_id], attempts=delivery.attempts,
+                    ack_ms=delivery.ack_ms, **(decision.fields() if decision else {}))
+
+    def track_delivery(self, packet, started):
+        message_id = packet["message_id"]
+        self.sent[message_id] = packet
+        delivery = Delivery(started, started + RETRY_SECONDS)
+        self.delivery[message_id] = self.pending[message_id] = delivery
+        self.record("sent", packet)
+
+    def retry_pending(self, now):
+        # Only the receiver can compare packet["echo"] with its own clock.
+        # Keep the original echo on retries so they cannot refresh an old alert.
+        for message_id, delivery in list(self.pending.items()):
+            packet = self.sent[message_id]
+            if delivery.expired(now):
+                self.pending.pop(message_id)
+                self.record("unconfirmed", packet, attempts=delivery.attempts, reason="acknowledgment timeout")
+            elif now >= delivery.retry_at and self.connected:
+                self.connection.sendto(json.dumps(packet).encode(), self.peer)
+                delivery.attempts += 1
+                delivery.retry_at = now + RETRY_SECONDS
+
+
+class VideoPeer(ReportEndpoint):
     """Vehicle 1 controls playback. Each vehicle detects and reports its own events."""
 
     def __init__(self, vehicle, camera, log_path, *, host=None, bind="0.0.0.0", port=PORT,
@@ -87,20 +182,7 @@ class VideoPeer:
         self.playing = False
         self.position = 0.0
         self.round = 1
-        self.delivery = {}
-        self.pending = {}
-        self.received = {}
-        self.sent = {}
-        self.delivered = set()
-        self.problem = ""
-        self.connection = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            self.connection.bind((bind, port if vehicle == 1 else 0))
-            self.connection.setblocking(False)
-            self.log = log_path.open("a", encoding="utf-8")
-        except OSError:
-            self.connection.close()
-            raise
+        self.open_endpoint(bind, port, log_path)
 
     @property
     def connected(self):
@@ -127,11 +209,6 @@ class VideoPeer:
         self.connection.close()
         self.log.close()
 
-    def record(self, action, packet, **details):
-        row = {**packet, "action": action, "logged_at_s": time(), "peer_address": self.peer, **details}
-        self.log.write(json.dumps(row) + "\n")
-        self.log.flush()
-
     def send(self, kind, **fields):
         packet = {
             "protocol": PROTOCOL, "kind": kind, "sender": self.vehicle, "receiver": self.peer_id,
@@ -145,24 +222,6 @@ class VideoPeer:
         self.send("sync", clock=now, echo=self.peer_clock, duration=self.camera.duration,
                   playing=self.playing, position=self.position, wants_updates=self.agent.wants_updates)
         self.next_sync = now + SYNC_SECONDS
-
-    def finish_pending(self, reason):
-        for message_id, delivery in self.pending.items():
-            self.record("unconfirmed", self.sent[message_id], attempts=delivery.attempts, reason=reason)
-        self.pending.clear()
-
-    def restart(self, round_number):
-        self.finish_pending("session reset")
-        self.camera.reset()
-        self.position = 0
-        self.round = round_number
-        self.delivery.clear()
-        self.agent.reset()
-        self.peer_decisions.clear()
-        self.received.clear()
-        self.sent.clear()
-        self.delivered.clear()
-        self.next_sync = 0
 
     def disconnect(self):
         self.playing = False
@@ -255,18 +314,7 @@ class VideoPeer:
         if not isinstance(message_id, str) or not message_id:
             return
         if packet.get("kind") == "ack" and message_id in self.pending:
-            delivery = self.pending[message_id]
-            if delivery.expired(now):
-                return
-            self.pending.pop(message_id)
-            delivery.ack_ms = round(1000 * (now - delivery.started), 1)
-            self.delivered.add(message_id)
-            # A peer's decision describes its driver only. It cannot command ours.
-            decision = RelevanceDecision.from_ack(packet.get("decision"))
-            if decision:
-                self.peer_decisions[message_id] = decision
-            self.record("delivered", self.sent[message_id], attempts=delivery.attempts,
-                        ack_ms=delivery.ack_ms, **(decision.fields() if decision else {}))
+            self.accept_receipt(message_id, now, RelevanceDecision.from_ack(packet.get("decision")))
         elif packet.get("kind") == "alert" and valid_event(packet):
             self.accept_alert(packet, now)
 
@@ -306,23 +354,6 @@ class VideoPeer:
         self.send("ack", message_id=message_id,
                   decision=self.agent.decisions[message_id].acknowledgment())
 
-    def receive(self, now):
-        for _ in range(64):
-            try:
-                payload, address = self.connection.recvfrom(65535)
-            except BlockingIOError:
-                break
-            except ConnectionResetError:
-                # Windows may report an unreachable peer before both programs start.
-                continue
-            if len(payload) > 2048:
-                continue
-            try:
-                packet = json.loads(payload)
-            except (ValueError, RecursionError):
-                continue
-            self.process(packet, address, now)
-
     def update(self):
         now = monotonic()
         self.receive(now)
@@ -351,21 +382,4 @@ class VideoPeer:
             started = monotonic()
             packet = self.send("alert", message_id=message_id, event_id=event_id, sent_at_s=time(),
                                echo=self.peer_clock, **event)
-            self.sent[message_id] = packet
-            delivery = Delivery(started, started + RETRY_SECONDS)
-            self.delivery[message_id] = self.pending[message_id] = delivery
-            self.record("sent", packet)
-
-    def retry_pending(self, now):
-        # Only the receiver can compare packet["echo"] with its own clock.
-        # Keep the original echo on retries so they cannot refresh an old alert.
-        for message_id, delivery in list(self.pending.items()):
-            packet = self.sent[message_id]
-            if delivery.expired(now):
-                self.pending.pop(message_id)
-                self.record("unconfirmed", packet, attempts=delivery.attempts, reason="acknowledgment timeout")
-            elif now >= delivery.retry_at and self.connected:
-                self.connection.sendto(json.dumps(packet).encode(), self.peer)
-                delivery.attempts += 1
-                delivery.retry_at = now + RETRY_SECONDS
-
+            self.track_delivery(packet, started)
