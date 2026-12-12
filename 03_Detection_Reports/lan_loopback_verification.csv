@@ -1,0 +1,7 @@
+scenario,sender,receiver,message_id,sent,received,duplicate_packets,warnings,tick_s,one_way_latency_ms,network
+slow,VEHICLE_02,VEHICLE_01,VEHICLE_02-e4d761aae6724422871a5b9ec1106885,3,3,2,1,4,0.211,localhost
+slow,VEHICLE_01,VEHICLE_02,VEHICLE_01-0816ee67b3fb453591130d7ac3eda955,3,3,2,1,4,0.212,localhost
+crossing,VEHICLE_02,VEHICLE_01,VEHICLE_02-987ef82079984fff9fa32289dc714062,3,3,2,1,1,0.286,localhost
+crossing,VEHICLE_01,VEHICLE_02,VEHICLE_01-1e9312d53a444f8e8618c58b52c6cba7,3,3,2,1,1,0.248,localhost
+pothole,VEHICLE_02,VEHICLE_01,VEHICLE_02-f3e7f5fbcb034be2aa1570aaaeb0ea98,3,3,2,1,3,0.258,localhost
+pothole,VEHICLE_01,VEHICLE_02,VEHICLE_01-ac375891799a44fdb04fbf149adc438c,3,3,2,1,3,0.222,localhost

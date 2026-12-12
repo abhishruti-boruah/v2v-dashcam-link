@@ -1,0 +1,5 @@
+run_mode,event_id,fusion_status,local_track_id,local_frame,local_hazard_type,remote_message_id,remote_vehicle_id,remote_hazard_type,remote_sent_at_s,remote_age_s,reason
+OFFLINE_VIDEO,LOCAL_EVENT_001,LOCAL_ONLY_HAZARD,1,49,POSSIBLE_PEDESTRIAN_AHEAD,,,,,,Local event without a matching fresh remote report
+OFFLINE_VIDEO,LOCAL_EVENT_002,LOCAL_ONLY_HAZARD,6,117,POSSIBLE_CLOSING_VEHICLE_AHEAD,,,,,,Local event without a matching fresh remote report
+OFFLINE_VIDEO,LOCAL_EVENT_003,LOCAL_ONLY_HAZARD,39,182,POSSIBLE_POTHOLE_AHEAD,,,,,,Local event without a matching fresh remote report
+OFFLINE_VIDEO,LOCAL_EVENT_004,LOCAL_ONLY_HAZARD,46,198,POSSIBLE_POTHOLE_AHEAD,,,,,,Local event without a matching fresh remote report

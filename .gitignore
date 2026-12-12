@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.py[cod]
+
+# Created by the player when importing videos or running a session.
+/03_Detection_Reports/ImportedVideos/
+/03_Detection_Reports/VideoLink/

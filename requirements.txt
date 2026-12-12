@@ -1,0 +1,5 @@
+lap==0.5.14
+opencv-python==5.1.0.95
+pillow==13.0.0
+pygame==2.6.1
+ultralytics==8.4.234

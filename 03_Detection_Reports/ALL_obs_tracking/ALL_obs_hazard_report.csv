@@ -1,0 +1,61 @@
+track_id,vehicle_type,first_frame,last_frame,observation_count,closing_observations,peak_area_growth_percent,peak_growth_frame,assessment,reason
+1,person,1,99,99,49,116.69,34,POTENTIAL_HAZARD,POSSIBLE_PEDESTRIAN_AHEAD at frame 49
+2,car,1,67,67,34,43.24,38,MONITOR,Forward warning conditions not met
+3,car,1,8,8,0,-54.98,6,MONITOR,Forward warning conditions not met
+4,car,1,90,89,26,22.09,6,MONITOR,Forward warning conditions not met
+5,car,1,30,30,6,49.19,28,MONITOR,Forward warning conditions not met
+6,car,1,221,217,72,43.48,130,POTENTIAL_HAZARD,POSSIBLE_CLOSING_VEHICLE_AHEAD at frame 117
+7,car,1,86,78,12,72.93,45,MONITOR,Forward warning conditions not met
+8,car,1,116,116,66,82.63,89,MONITOR,Forward warning conditions not met
+9,car,1,211,201,2,20.75,69,MONITOR,Forward warning conditions not met
+10,car,1,11,9,2,27.65,7,MONITOR,Forward warning conditions not met
+11,car,3,44,42,17,198.27,12,MONITOR,Forward warning conditions not met
+12,car,4,38,33,11,45.36,20,MONITOR,Forward warning conditions not met
+13,car,6,8,2,0,,,MONITOR,Forward warning conditions not met
+14,car,9,37,28,15,63.64,14,MONITOR,Forward warning conditions not met
+15,pothole,16,16,1,0,,,MONITOR,Forward warning conditions not met
+16,car,40,40,1,0,,,MONITOR,Forward warning conditions not met
+17,car,45,45,1,0,,,MONITOR,Forward warning conditions not met
+18,car,46,51,6,0,0.0,51,MONITOR,Forward warning conditions not met
+19,car,48,49,2,0,,,MONITOR,Forward warning conditions not met
+20,person,51,51,1,0,,,MONITOR,Forward warning conditions not met
+21,car,53,119,62,7,25.93,84,MONITOR,Forward warning conditions not met
+22,pothole,54,65,11,1,12.49,60,MONITOR,Forward warning conditions not met
+23,car,55,76,19,5,23.23,65,MONITOR,Forward warning conditions not met
+24,car,56,90,35,2,25.85,63,MONITOR,Forward warning conditions not met
+25,car,62,137,73,6,28.57,121,MONITOR,Forward warning conditions not met
+26,car,77,79,3,0,,,MONITOR,Forward warning conditions not met
+27,car,93,117,25,5,320.16,98,MONITOR,Forward warning conditions not met
+28,car,97,108,10,0,-40.17,105,MONITOR,Forward warning conditions not met
+29,car,101,211,110,39,66.17,108,MONITOR,Forward warning conditions not met
+30,car,101,103,3,0,,,MONITOR,Forward warning conditions not met
+31,car,110,114,5,0,,,MONITOR,Forward warning conditions not met
+32,car,119,120,2,0,,,MONITOR,Forward warning conditions not met
+33,truck,125,128,4,0,,,MONITOR,Forward warning conditions not met
+34,car,127,208,81,8,67.3,204,MONITOR,Forward warning conditions not met
+35,car,130,130,1,0,,,MONITOR,Forward warning conditions not met
+36,car,132,134,3,0,,,MONITOR,Forward warning conditions not met
+37,car,146,150,5,0,,,MONITOR,Forward warning conditions not met
+38,car,170,240,70,27,40.0,185,MONITOR,Forward warning conditions not met
+39,pothole,173,186,12,2,76.26,183,POTENTIAL_HAZARD,POSSIBLE_POTHOLE_AHEAD at frame 182
+40,truck,175,177,3,0,,,MONITOR,Forward warning conditions not met
+41,car,178,180,3,0,,,MONITOR,Forward warning conditions not met
+42,car,184,198,7,0,,,MONITOR,Forward warning conditions not met
+43,car,186,187,2,0,,,MONITOR,Forward warning conditions not met
+44,car,191,192,2,0,,,MONITOR,Forward warning conditions not met
+45,car,192,192,1,0,,,MONITOR,Forward warning conditions not met
+46,pothole,194,200,7,2,68.44,199,POTENTIAL_HAZARD,POSSIBLE_POTHOLE_AHEAD at frame 198
+47,car,199,199,1,0,,,MONITOR,Forward warning conditions not met
+48,car,207,214,8,2,20.0,212,MONITOR,Forward warning conditions not met
+49,car,207,240,31,0,-2.29,240,MONITOR,Forward warning conditions not met
+50,pothole,207,207,1,0,,,MONITOR,Forward warning conditions not met
+51,car,211,211,1,0,,,MONITOR,Forward warning conditions not met
+52,car,212,227,8,0,,,MONITOR,Forward warning conditions not met
+53,car,216,240,25,7,26.81,240,MONITOR,Forward warning conditions not met
+54,car,216,240,20,5,70.69,226,MONITOR,Forward warning conditions not met
+55,car,218,236,16,2,90.72,227,MONITOR,Forward warning conditions not met
+56,car,219,236,17,0,5.15,227,MONITOR,Forward warning conditions not met
+57,car,224,224,1,0,,,MONITOR,Forward warning conditions not met
+58,truck,231,231,1,0,,,MONITOR,Forward warning conditions not met
+59,car,233,236,2,0,,,MONITOR,Forward warning conditions not met
+60,car,237,240,4,0,,,MONITOR,Forward warning conditions not met

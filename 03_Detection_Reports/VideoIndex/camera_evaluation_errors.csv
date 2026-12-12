@@ -1,0 +1,4 @@
+clip,split,frame,error,label_or_track,x1,y1,x2,y2
+Class1_Vehicles,calibration,55,unmatched_track_box,6,1.5,298.0,636.0,357.0
+Class3_Potholes,calibration,40,missed_box,82-c,358,179,467,215
+Class3_Potholes,held_out,215,missed_box,215-d,218,247,497,359

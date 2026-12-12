@@ -1,0 +1,5 @@
+track_id,vehicle_type,hazard_type,first_evidence_frame,trigger_frame,center_x,bottom_y,area_growth_percent
+1,person,POSSIBLE_PEDESTRIAN_AHEAD,48,49,883.5,458.0,5.6
+6,car,POSSIBLE_CLOSING_VEHICLE_AHEAD,116,117,613.5,344.0,33.35
+39,pothole,POSSIBLE_POTHOLE_AHEAD,181,182,493.0,399.0,
+46,pothole,POSSIBLE_POTHOLE_AHEAD,197,198,569.5,448.0,
