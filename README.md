@@ -2,14 +2,76 @@
 
 Double-click **V2V Video Link.exe** on Windows. Every recording is checked for **vehicles, pedestrians and potholes**. The app includes the three original recordings, detections for every frame and both detection models. You can also choose your own local videos.
 
+## Try the 40-second leader and follower videos
+
+1. In **One laptop**, use **Choose video…** to select `Videos/V1_Leader_40sec.mp4` for V1 and `Videos/V2_Follower_40sec.mp4` for V2. Git LFS downloads both recordings into the `Videos` folder.
+2. Set **Road context (demo)** to **V2 follows V1 in the same lane**, then click **Play both videos**. Leaving the context at **Unknown** enables review only.
+3. Watch V2's amber banner, then open [Review → Alert history](03_Detection_Reports/Review/review-40s.png). An **Update** row shows how the receiver reassessed the same object after its detection score improved.
+
+| V1 report | V2 first chose MONITOR | V2 chose WARN after the update |
+| --- | --- | --- |
+| Pothole #19 | 18.33 s · 41.84% | 18.71 s · 77.37% |
+| Pedestrian #29 | 29.08 s · 59.06% | [29.21 s · 62.71%](03_Detection_Reports/Review/update-702.png) |
+
+The [local replay](03_Detection_Reports/Review/40s-demo.csv) delivered ten initial messages and two updates. After the amber banner expires, the last warning and its video time remain visible in grey. At 32 seconds the pedestrian warning has already expired. These results describe this pair of clips and do not establish real-world hazard detection accuracy.
+
+## See V2 decide whether to warn its driver
+
+1. In **One laptop**, click **Choose video…** for Vehicle 1 and open [Videos/ALL_obs.mp4](Videos/ALL_obs.mp4). Choose **Highway** for Vehicle 2.
+2. Set **Road context (demo)** to **V2 follows V1 in the same lane** and click **Play both videos**. See the [setup screen](03_Detection_Reports/Review/agent-setup.png).
+3. At 2.00 seconds V1 reports a pedestrian. V2's amber driver banner shows **Pedestrian ahead** and **Watch for the pedestrian. Be ready to stop.** V1 shows **Delivered** and **V2 chose WARN**. The banner expires even if you pause.
+4. Click **Review → Alert history**. Select **person #1** to see [V1's evidence and V2's decision](03_Detection_Reports/Review/agent-review.png). The **Route** column shows who sent each report. The **Agent** column shows what the receiver decided.
+5. Return to **Setup**, change the context to **Separate roads** and play again. The [same pedestrian report arrives](03_Detection_Reports/Review/agent-ignore.png) and V2 chooses **IGNORE**.
+
+The videos are independent recordings without shared positions, heading or lane data. The setting supplies a hypothetical road relationship for this demonstration. The default **Unknown road relationship** keeps reports for review without activating a driver warning. The app cannot infer that two cameras see the same hazard from matching track numbers or video times.
+
+### Receiver decisions
+
+Each vehicle runs the same [rule-based agent](05_Agentic_Reasoning/video_relevance.py) on its own incoming reports. **Delivered** means the receiver acknowledged a report. The acknowledgment also returns the receiver's decision. Only a local **WARN** decision can activate that vehicle's driver banner.
+
+| Decision | What the receiver does | Example |
+| --- | --- | --- |
+| **WARN** | Shows a temporary amber driver banner | The vehicle ahead reports a pedestrian entering the path, rapid vehicle approach or a pothole with sufficient evidence. |
+| **MONITOR** | Keeps the report for review without a banner | The route is unknown, the sender is behind, the score is low or the evidence is uncertain. |
+| **IGNORE** | Excludes the report from driver warnings and keeps a delivery record | The vehicles are on separate roads, or the sender reports a pothole in another lane. |
+
+Each active warning includes a suggested driver action. For an approaching vehicle, the banner reads “Check traffic ahead. Leave room to slow down.” For a possible pothole, it reads “Check the road surface. Slow down if safe.” The driver can revisit the suggestion under **Review → Alert history** after the banner clears. CSV exports include it in the `driver_advisory` column. The prototype displays these suggestions during video playback. The driver remains in control.
+
+For this prototype, **WARN** requires a sender ahead in the same lane, a detector score of at least 60%, a compatible trigger and bounding box, and a report age bound of at most one second. A vehicle growing larger in the sender's view without the rapid approach evidence receives **MONITOR**. In different lanes, vehicle and pedestrian reports receive **MONITOR**. The receiver uses its own echoed heartbeat to bound report age. It rejects reports older than two seconds. The score is a detector output and these settings have not been calibrated for driving.
+
+The banner clears when the age bound reaches two seconds. Repeated packets reuse the first decision. A second pothole report while a pothole warning is active receives **MONITOR**. If multiple warnings are active, the banner prioritizes pedestrians, then vehicles, then potholes. Review retains each decision until replay or setup.
+
+The two-process UDP test on one laptop used the clips above. V1 sent four reports and V2 sent one in each run. The test checks decisions and delivery on these recordings.
+
+| Road context and test log | Delivered | WARN | MONITOR | IGNORE |
+| --- | ---: | ---: | ---: | ---: |
+| [V2 follows V1](03_Detection_Reports/Review/agent-v1_leads.csv) | 5 | 2 | 3 | 0 |
+| [Separate roads](03_Detection_Reports/Review/agent-separate.csv) | 5 | 0 | 0 | 5 |
+| [Unknown](03_Detection_Reports/Review/agent-unknown.csv) | 5 | 0 | 5 | 0 |
+
+V2 warned for the pedestrian at 2.00 seconds and the approaching car at 4.83 seconds in the first run. It kept two pothole reports with scores of 48.7% and 54.0% for review. V1 kept the report from V2 for review because V2 was behind it in this scenario.
+
 ## Try it on one laptop
 
-1. Choose **One laptop** and click **Play both videos**. The defaults are **Damaged road** for Vehicle 1 and **Crossing** for Vehicle 2. Each vehicle has its own local UDP socket.
+1. Choose **One laptop**, set **V2 follows V1 in the same lane** and click **Play both videos**. The default videos are **Damaged road** for Vehicle 1 and **Crossing** for Vehicle 2. Each vehicle has its own local UDP socket.
 2. Press **Space** near 6.3 seconds. On **Damaged road**, frame 152 has detections in all three categories. The distant traffic and people do not meet the forward warning rules. The potholes do.
-3. Read **In view** for the counts in the current frame. Green boxes mark observations. Amber boxes mark tracks that have triggered a warning. The number after # identifies the object within that video.
-4. Read **V1 → V2** for warnings sent by Vehicle 1 to Vehicle 2. **V2 → V1** is the return direction. Each row shows the latest warning and cumulative counts by class. **Delivered** means the receiving program acknowledged the packet. Use **Setup** or **Esc** to return to video selection.
+3. Read **In view** for counts in the current frame. Green boxes mark observations. Amber boxes mark tracks that triggered a camera report. The separate amber driver banner shows a current warning approved by the receiver. The number after # identifies the object within that video.
+4. Read **V1 → V2** for reports sent by Vehicle 1 to Vehicle 2. **V2 → V1** is the return direction. Each row shows the latest report and cumulative counts by class. Use **Setup** or **Esc** to return to video selection.
 
 On **Damaged road**, watch the white van near the end. Vehicle 1 sends **Approaching vehicle #116** at frame 226 (9.38 seconds). The amber box stays visible through frame 240. The [local delivery log](03_Detection_Reports/VideoIndex/udp_approaching_vehicle_test.csv) records one vehicle warning and 16 pothole warnings from Vehicle 1, all acknowledged by Vehicle 2.
+
+## Review a warning or a missed alert
+
+Click **Review** above the video. Opening it on Vehicle 1 pauses playback. On Vehicle 2 it captures a snapshot while the host keeps control. **Refresh** takes a new snapshot. Close the review with **Esc** and use **Play** to continue.
+
+- **Alert history** lists each initial report and each update in the current replay, newest first by video time. Select a row to see the sender, receiver, trigger frame, detector score, decision reason and delivery status. Retries do not add rows. Delivery totals count messages while the class totals count distinct tracks.
+- **In view** explains what happened to each tracked object in the current frame. **Monitoring** means the conditions for an alert have not yet been met. **Alerted** means that track already triggered a warning. The score is the detector’s confidence in the object class, not a collision probability.
+- The still image highlights the selected object. Dashed lines mark the usual forward area. Reviewing an older frame does not move either video or resend a warning. When using two laptops, only the local video is available for previews.
+- **Export CSV** saves the selected table. Export before you click **Replay** or **Setup**. Alert history includes message IDs, attempt counts, acknowledgment time, receiver action and reason, road context and age bound at receipt. Both times are in milliseconds. The **In view** table contains the current frame's detections and reasons. Pixel coordinates refer to the original video.
+
+For an example, see the [pedestrian alert](03_Detection_Reports/Review/pedestrian.png) and the [objects in frame 52](03_Detection_Reports/Review/observations.png).
+
+In a two-process [localhost test](03_Detection_Reports/Review/loopback.csv), Vehicle 1 played `real_all.mp4` and Vehicle 2 played `ALL_obs.mp4`. All 36 warnings from Vehicle 1 and all 4 from Vehicle 2 had matching sent, received and delivered records. This checks communication on one laptop. The warning counts are model outputs and have not been scored against ground truth for these recordings.
 
 ## Test another recording
 
@@ -24,8 +86,8 @@ The first scan runs locally before playback and can take longer than the video. 
 ## Use two Windows laptops
 
 1. Copy the **same updated V2V Video Link.exe** into a writable folder on each laptop. Both sides must use the new camera protocol. Connect both laptops to the same Wi-Fi or hotspot.
-2. On laptop 1 select **Vehicle 1 · Host**, choose a clip and click **Host session**. Keep the address shown on screen.
-3. On laptop 2 select **Vehicle 2 · Join**, choose a different clip, enter laptop 1’s Wi-Fi IPv4 address and click **Join session**.
+2. On laptop 1 select **Vehicle 1 · Host**, choose a clip and select **V2 follows V1 in the same lane** in **This laptop’s context (demo)**. Click **Host session** and keep the address shown on screen.
+3. On laptop 2 select **Vehicle 2 · Join**, choose a different clip, select the same road relationship, enter laptop 1’s Wi-Fi IPv4 address and click **Join session**. Each laptop uses its own selection for incoming reports.
 4. Once **Connected** appears, click **Play** on laptop 1. It controls pause and replay for both screens. The shorter clip stops at its last frame and continues receiving alerts.
 
 If the session stays on **Waiting**, check the host address and that the Wi-Fi allows devices to reach each other. The host uses UDP port 50110. On a trusted private network allow the app through Windows Firewall if prompted. Use **Setup** to select new videos.
@@ -43,15 +105,19 @@ Both networks run on each frame. A detection can be displayed from a score of 0.
 
 For a pedestrian entering from either side, the bottom of the box must be in the lower half of the image, and the box must span at least 25% of image height. At least 10% of its width must overlap the central region. Over five uninterrupted frame intervals the center must move inward by at least 1% of image width. The same two-frame confirmation rule applies. This lets a person stepping into the road qualify before the center of their box crosses the boundary. Camera motion can also move a box, so this remains an estimate.
 
-Warnings are sent once per qualifying track per replay. Multiple classes can trigger on the same frame. These thresholds are prototype choices. Occlusion, shadows, changes in viewpoint and video overlays can cause errors. **Approaching vehicle** means the image shows apparent closing motion. This calculation cannot determine the vehicle’s exact direction, lane or collision risk. The recordings show different roads. Each incoming warning describes the sender’s view and cannot establish the receiver’s distance to that hazard. Only synchronization messages, clip identifiers, hazard metadata and acknowledgments travel between laptops.
+A camera sends one initial report per qualifying track per replay. Multiple classes can trigger on the same frame. If the receiver is following the sender in the same lane, it requests stronger evidence during synchronization. After a weak initial report, two consecutive qualifying frames at 60% or higher allow one update. Vehicle updates also require rapid approach evidence in both frames. The receiver checks freshness, road context and evidence again. The original and update share an `event_id` and have separate `message_id` values and acknowledgments. The CSV field `is_update` identifies the second report. Run the updated player on both laptops to enable this feature.
+
+These thresholds are prototype choices. Occlusion, shadows, changes in viewpoint and video overlays can cause errors. **Approaching vehicle** means the image shows apparent closing motion. This calculation cannot determine the vehicle’s exact direction, lane or collision risk. Each incoming warning describes the sender’s view and cannot establish the receiver’s distance to that hazard. Only synchronization messages, clip identifiers, hazard metadata and acknowledgments travel between laptops.
 
 **How to verify delivery.** The app writes `03_Detection_Reports/VideoLink/vehicle-1.jsonl` and `vehicle-2.jsonl` beside the executable, one log per endpoint. Match a `sent` record with the same `message_id` in the other laptop’s `received` record and the sender’s `delivered` record. Replays receive fresh IDs. Two independent processes passed the localhost test. Physical Wi-Fi verification requires both laptops.
+
+The sender retries a pending warning at 250 ms intervals for up to two seconds, using its own clock. The receiver checks freshness with its own echoed clock and acknowledges duplicate packets without repeating an alert. **ACK** measures the elapsed time from the first send to the acknowledgment, including retries and processing time. It cannot measure one-way network latency. **Unconfirmed** means no acknowledgment arrived before the deadline or the session ended. It does not establish whether the other laptop received the packet.
 
 The [two-process test log](03_Detection_Reports/VideoIndex/udp_mixed_video_test.csv) shows nine acknowledgments from Vehicle 2 for the mixed file, covering two vehicle, one pedestrian and six pothole warnings. Vehicle 1 acknowledged three warnings from Crossing. These counts measure message delivery. The [camera sample](03_Detection_Reports/VideoIndex/camera_evaluation_summary.csv) separately matched 3 of 3 labeled vehicle boxes, 2 of 2 pedestrian boxes and 6 of 7 pothole boxes across nine held-out frames. Only the labeled class and region in each frame were scored. One missed pothole is visible in the [error report](03_Detection_Reports/VideoIndex/camera_evaluation_errors.csv).
 
 ## Run in VS Code on Windows
 
-When cloning this project from GitHub, install Git LFS and run `git lfs install` before `git clone`. If you already cloned it, run `git lfs pull` in the project folder to download the Windows executable and `Videos/animated.mp4`.
+When cloning this project from GitHub, install Git LFS and run `git lfs install` before `git clone`. If you already cloned it, run `git pull` and then `git lfs pull` in the project folder to download the Windows executable, both 40-second dashcam recordings and `Videos/animated.mp4`.
 
 Open a PowerShell terminal at the project root. Use the existing `.venv`. On a fresh checkout, create it with `py -3.13 -m venv .venv`, then run `.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 

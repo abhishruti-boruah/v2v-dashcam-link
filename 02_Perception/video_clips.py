@@ -12,7 +12,8 @@ import cv2
 from motion_analysis import BOX_COLUMNS, motion_rows
 from road_classes import category
 from road_detection import MODELS, ROOT, scan_video, video_info
-from video_hazards import CameraEvidence, visible
+from semantic_hazard_detection import rapid_central_approach
+from video_hazards import CameraEvidence, MIN_WARN_SCORE, needs_stronger_evidence, visible
 
 
 @dataclass(frozen=True)
@@ -126,10 +127,41 @@ class CameraPlayback:
         self.frame = 0
         self.image = None
         self.evidence = CameraEvidence(self.width, self.height)
+        # Reuse cached detections. A weak first report must not consume the
+        # chance to confirm the same track with two stronger observations.
+        self.awaiting_confirmation = set()
+        self.confirmation = CameraEvidence(self.width, self.height)
 
     @property
     def counts(self):
         return Counter(category(row["vehicle_type"]) for row in self.tracks[self.frame])
+
+    def report(self, row):
+        group = category(row["vehicle_type"])
+        key = group, int(row["track_id"])
+        update = key in self.awaiting_confirmation
+        evidence = self.evidence
+        if update:
+            if float(row["confidence"]) < MIN_WARN_SCORE:
+                return None
+            if group == "vehicle" and not rapid_central_approach(row, self.width, self.height):
+                return None
+            evidence = self.confirmation
+        event = evidence.observe(row)
+        if not event:
+            return None
+        report = {
+            "frame": self.frame, "video_time_s": round((self.frame - 1) / self.fps, 3),
+            "track_id": event["track_id"], "hazard_type": event["hazard_type"],
+            "evidence": evidence.reason_code(row), "is_update": update,
+            "object_type": row["vehicle_type"], "confidence": float(row["confidence"]),
+            "bbox_px": bounds(row), "frame_size_px": [self.width, self.height],
+        }
+        if update:
+            self.awaiting_confirmation.remove(key)
+        elif needs_stronger_evidence(report):
+            self.awaiting_confirmation.add(key)
+        return report
 
     def advance(self, seconds):
         target = min(int(seconds * self.fps) + 1, self.count)
@@ -140,14 +172,9 @@ class CameraPlayback:
                 raise ValueError(f"Could not decode frame {self.frame + 1} of {self.clip.path.name}")
             self.frame += 1
             for row in self.tracks[self.frame]:
-                event = self.evidence.observe(row)
-                if event:
-                    events.append({
-                        "frame": self.frame, "video_time_s": round((self.frame - 1) / self.fps, 3),
-                        "track_id": event["track_id"], "hazard_type": event["hazard_type"],
-                        "object_type": row["vehicle_type"], "confidence": float(row["confidence"]),
-                        "bbox_px": bounds(row), "frame_size_px": [self.width, self.height],
-                    })
+                report = self.report(row)
+                if report:
+                    events.append(report)
         return events
 
     def annotated_image(self, width):

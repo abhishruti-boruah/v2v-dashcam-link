@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V2V · Dashcam video prompts</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0;background:#101820;color:#f1f7fc;font:16px/1.5 "Segoe UI",sans-serif}
+  main {max-width:1140px;margin:auto;padding:32px 24px}
+  header,.row,nav {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  h1,h2,p {margin:0 0 10px}
+  h1 {font-size:clamp(26px,4vw,36px);letter-spacing:-.8px}
+  h2 {font-size:20px}
+  p,li {color:#c2d1dc}
+  strong,a {color:#75e9c5}
+  .open,button {display:inline-block;border:0;border-radius:7px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;background:#70e4be;color:#102328;text-decoration:none}
+  nav {margin:24px 0 14px}
+  nav button {flex:1;min-width:110px;background:#253542;color:#f6fafc}
+  nav button[aria-pressed=true] {background:#70e4be;color:#102328}
+  nav small {display:block;font-weight:400}
+  button:hover,.open:hover {filter:brightness(1.15)}
+  .pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr));gap:14px}
+  article {background:#1b2935;border-radius:12px;padding:18px;display:flex;flex-direction:column}
+  article p {font-size:15px;min-height:48px;margin:8px 0 12px}
+  textarea {width:100%;padding:13px;font:15px/1.5 "Segoe UI",sans-serif;background:#0e1821;color:#e8f2fb;border:1px solid #405665;border-radius:6px;resize:vertical;flex:1 1 315px;min-height:215px}
+  #check {padding:12px 16px;border-left:3px solid #ffca7c;background:#222e37;margin:15px 0 22px}
+  #check strong {color:#ffca7c}
+  footer {font-size:14px;margin-top:18px}
+  .row {margin-bottom:4px}
+  .row h2 {margin:0}
+  code {color:#e7f2ff}
+  ol {padding-left:22px}
+</style>
+<main>
+  <header>
+    <h1>Two dashcams, one journey</h1>
+    <a class="open" href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Open Google Flow ↗</a>
+  </header>
+  <p>Make five pairs of 8-second clips. Each camera gets a separate 40-second video.</p>
+  <ol>
+    <li>In Flow, create a project and select <strong>Video · 16:9 · 8 seconds · 1 output</strong>. Choose a model that supports these settings and check the credit cost.</li>
+    <li>Copy the V1 prompt below, paste it into Flow and generate the clip. Then use the V2 prompt for the same interval. The times inside each prompt start at zero.</li>
+    <li>Check both views together before moving to the next pair. This page only copies prompts. You choose when to generate in Flow.</li>
+  </ol>
+  <nav aria-label="Time interval"></nav>
+  <div class="pair">
+    <article>
+      <div class="row"><h2>V1 · Leading SUV</h2><button id="copy1">Copy V1 prompt</button></div>
+      <p id="hint1"></p>
+      <textarea id="prompt1" aria-label="V1 prompt" readonly></textarea>
+    </article>
+    <article>
+      <div class="row"><h2>V2 · Following sedan</h2><button id="copy2">Copy V2 prompt</button></div>
+      <p id="hint2"></p>
+      <textarea id="prompt2" aria-label="V2 prompt" readonly></textarea>
+    </article>
+  </div>
+  <div id="check" aria-live="polite"></div>
+  <h2>Assemble and test</h2>
+  <p>In Flow, use <strong>More → Add to Scene</strong> on each V1 clip in order. In Scenebuilder, check the result is 40 seconds and download it as <code>V1_Leader_40sec.mp4</code>. Make a separate scene for V2 and save it as <code>V2_Follower_40sec.mp4</code>. Keep the clips at normal speed without overlaps.</p>
+  <p>In V2V Video Link, choose <strong>One laptop</strong>, load the two files and set <strong>V2 follows V1 in the same lane</strong>. Use <strong>Review → Alert history</strong> to inspect the reports. Compare actual event times across the videos. Generated footage can drift between views, so label this as a synthetic demonstration.</p>
+  <footer>Google Flow help &nbsp; <a href="https://support.google.com/flow/answer/16353334?hl=en">Frames and references</a> · <a href="https://support.google.com/flow/answer/16935718?hl=en">Save frame and Scenebuilder</a> · <a href="https://support.google.com/flow/answer/16352836">Models and durations</a></footer>
+</main>
+<script>
+  const common = 'Create one continuous 8-second photorealistic dashcam recording in 16:9 landscape. A fixed forward-facing windshield camera on a straight, dry, two-lane suburban road in India. Drive on the left. Faded dashed white centre line, trees and low houses on the left, grey concrete wall on the right, bright morning light. Natural motion, stable geometry, no cuts, camera pans, text, dashboard graphics, bounding boxes or collisions.';
+  const cameras = [
+    'Camera inside the leading white SUV, a thin white hood edge at the bottom. Clear road ahead in our lane. The following sedan stays behind the camera and out of view.',
+    'Camera inside a dark blue sedan with a thin blue hood edge. We are following a white compact SUV with black roof rails and slim horizontal red tail lights in our lane. Keep its rear visible throughout. Match the road and the events of the leading vehicle recording from this second viewpoint.'
+  ];
+  const pairs = [
+    ['Van appears',
+     'Drive steadily at 25 km/h. For the first five seconds our lane is clear. At second 5 a white delivery van approaches in the opposite lane on the right. Its front grows visibly larger. End with the van still approaching, about two seconds from passing us.',
+     'Start about 15 metres behind the white SUV at 25 km/h. The road is clear initially. At second 5 the same oncoming white delivery van appears in the opposite lane on the right, farther away than in the SUV view. It is still approaching at the end of this clip.',
+     'The van is still approaching at 8 seconds in both views. Only V2 should see the rear of the white SUV.'],
+    ['Van passes',
+     'Continue at 25 km/h. The approaching white delivery van stays on the right and passes us at second 2 of this clip. The road ahead clears. A small bright yellow grocery shop with a striped awning appears ahead on the left. Finish approaching the shop.',
+     'Continue 15 metres behind the white SUV at 25 km/h. The oncoming white delivery van passes the SUV at second 2 and our sedan at second 3 of this clip. Continue behind the SUV toward a yellow grocery shop with a striped awning on the left.',
+     'The van passes V1 near 10 seconds and V2 near 11 seconds. Both cameras approach the yellow shop.'],
+    ['Pothole',
+     'Continue toward the yellow shop. A single stationary metre-wide pothole in our lane beside the shop has jagged asphalt edges, gravel and a dark cavity. Keep it clear in the lower central view as we approach. Slow and ease around it within our lane, passing it at second 4. Straighten, then continue toward a blue bus shelter in the distance on the left.',
+     'Continue behind the white SUV. It briefly blocks the road surface, then slows and steers gently around a pothole at the yellow shop at second 4. As it moves aside, reveal a single jagged metre-wide pothole with gravel and a dark cavity. The sedan passes around it at second 6.5. Continue behind the SUV toward a blue bus shelter on the left.',
+     'The pothole stays beside the yellow shop. V1 sees it first and V2 sees it after the SUV moves aside.'],
+    ['Pedestrian',
+     'Approach a blue bus shelter on the left. An adult man in a red shirt, blue jeans and black shoes is waiting there. At second 4 he starts walking left to right into our lane. Keep his full body visible. The SUV smoothly slows as he crosses. End nearly stopped with the man still crossing in front of us.',
+     'Follow the white SUV toward the blue bus shelter on the left. At second 4 an adult man in a red shirt, blue jeans and black shoes begins crossing left to right in front of the SUV. The SUV briefly hides him. Its brake lights come on as it slows. Our sedan starts slowing behind it. End with the man still crossing.',
+     'The pedestrian starts crossing near 28 seconds. Check that V1 can see him before V2 gets a clear view.'],
+    ['Stop',
+     'Continue the same crossing without restarting it. At second 1 the SUV stops several metres before the adult man in a red shirt, blue jeans and black shoes. He continues from left to right, reaches the opposite roadside, and leaves the driving lane. Keep the SUV stationary until the clip ends.',
+     'The white SUV ahead finishes stopping at second 1 with brake lights on. Our sedan stops behind it at second 3. The same adult man in a red shirt, blue jeans and black shoes becomes visible to the right of the SUV, finishes crossing and reaches the opposite roadside. Both vehicles remain stationary through the end.',
+     'V1 stops near 33 seconds and V2 near 35 seconds. The same person completes one crossing. Both cars stay stopped.']
+  ];
+  const byId = id => document.getElementById(id);
+  const tabs = pairs.map(([title], i) => {
+    const tab = document.createElement('button');
+    tab.innerHTML = '<small>' + (8*i) + '–' + (8*i+8) + ' s</small>' + title;
+    tab.onclick = () => selectPair(i);
+    document.querySelector('nav').append(tab);
+    return tab;
+  });
+  function selectPair(i) {
+    tabs.forEach((tab, j) => tab.setAttribute('aria-pressed', String(i === j)));
+    byId('hint1').textContent = i ? 'Save the last frame of the previous V1 clip. Choose Video → Frames and use it as the start frame.' : 'Start with text only. Keep the version with a clear road and one approaching van.';
+    byId('hint2').textContent = i ? 'Use the previous V2 clip’s last frame as the start frame. Compare the result with this interval’s V1 clip.' : 'Choose Video → Ingredients and add a saved frame from V1 as a road reference. Keep the sedan viewpoint.';
+    byId('check').innerHTML = '<strong>Check this pair</strong> &nbsp; ' + pairs[i][3];
+    for (const n of [1,2]) {
+      const prompt = byId('prompt'+n), button = byId('copy'+n);
+      prompt.value = [common,cameras[n-1],pairs[i][n]].join('\n\n');
+      button.textContent = 'Copy V'+n+' prompt';
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.value);
+          button.textContent = 'Copied ✓';
+        } catch {
+          prompt.focus();
+          prompt.select();
+          button.textContent = 'Press Ctrl+C';
+        }
+      };
+    }
+  }
+  selectPair(0);
+</script>
+</html>

@@ -1,5 +1,6 @@
 """Bidirectional UDP for two independently recorded camera views."""
 
+from dataclasses import dataclass
 import json
 import math
 import socket
@@ -8,7 +9,8 @@ from uuid import uuid4
 
 from cooperative_fusion import MAX_REPORT_AGE_S, assess_remote_report
 from video_clips import valid_clip_id
-from video_hazards import HAZARDS, WARNING_CONFIDENCE
+from video_hazards import HAZARDS, WARNING_CONFIDENCE, needs_stronger_evidence
+from video_relevance import RelevanceAgent, RelevanceDecision, consistent_evidence
 from road_classes import category
 
 
@@ -16,6 +18,20 @@ PORT = 50110
 PROTOCOL = "v2v-camera/2"
 SYNC_SECONDS = 0.2
 RETRY_SECONDS = 0.25
+UPDATE_SUFFIX = "-update"
+
+
+@dataclass
+class Delivery:
+    """Local timing for one message, including any retransmissions."""
+
+    started: float
+    retry_at: float
+    attempts: int = 1
+    ack_ms: float | None = None
+
+    def expired(self, now):
+        return now - self.started >= MAX_REPORT_AGE_S
 
 
 def number_in(value, low, high):
@@ -49,14 +65,18 @@ def valid_event(packet):
 class VideoPeer:
     """Vehicle 1 controls playback. Each vehicle detects and reports its own events."""
 
-    def __init__(self, vehicle, camera, log_path, *, host=None, bind="0.0.0.0", port=PORT):
+    def __init__(self, vehicle, camera, log_path, *, host=None, bind="0.0.0.0", port=PORT,
+                 road_context="UNKNOWN"):
         self.vehicle = vehicle
+        self.agent = RelevanceAgent(vehicle, road_context)
+        self.peer_decisions = {}
         self.camera = camera
         self.host = host
         self.peer = host
         self.peer_id = 3 - vehicle
         self.session = uuid4().hex
         self.peer_session = None
+        self.peer_wants_updates = False
         self.peer_clip = None
         self.peer_duration = 0.0
         self.peer_clock = 0.0
@@ -67,6 +87,7 @@ class VideoPeer:
         self.playing = False
         self.position = 0.0
         self.round = 1
+        self.delivery = {}
         self.pending = {}
         self.received = {}
         self.sent = {}
@@ -89,7 +110,15 @@ class VideoPeer:
     def duration(self):
         return max(self.camera.duration, self.peer_duration)
 
+    @property
+    def driver_warning(self):
+        """Only a current, locally approved peer report can activate the driver display."""
+        if not self.connected:
+            return None
+        return self.received.get(self.agent.current_warning(monotonic()))
+
     def close(self):
+        self.finish_pending("session closed")
         if self.peer_session:
             try:
                 self.send("leave")
@@ -114,16 +143,22 @@ class VideoPeer:
 
     def sync(self, now):
         self.send("sync", clock=now, echo=self.peer_clock, duration=self.camera.duration,
-                  playing=self.playing, position=self.position)
+                  playing=self.playing, position=self.position, wants_updates=self.agent.wants_updates)
         self.next_sync = now + SYNC_SECONDS
 
+    def finish_pending(self, reason):
+        for message_id, delivery in self.pending.items():
+            self.record("unconfirmed", self.sent[message_id], attempts=delivery.attempts, reason=reason)
+        self.pending.clear()
+
     def restart(self, round_number):
-        for message_id in self.pending:
-            self.record("unconfirmed", self.sent[message_id])
+        self.finish_pending("session reset")
         self.camera.reset()
         self.position = 0
         self.round = round_number
-        self.pending.clear()
+        self.delivery.clear()
+        self.agent.reset()
+        self.peer_decisions.clear()
         self.received.clear()
         self.sent.clear()
         self.delivered.clear()
@@ -133,6 +168,7 @@ class VideoPeer:
         self.playing = False
         self.peer = self.host
         self.peer_session = None
+        self.peer_wants_updates = False
         self.peer_clip = None
         self.peer_clock = 0.0
         self.peer_duration = 0.0
@@ -180,6 +216,9 @@ class VideoPeer:
         if packet.get("peer_session") != self.session or not number_in(echo, now - MAX_REPORT_AGE_S, now):
             return
         self.last_echo = echo
+        # Opt in independently on each laptop. Older players only understand
+        # the original report, and cannot acknowledge a follow-up.
+        self.peer_wants_updates = packet.get("wants_updates") is True
         if self.vehicle == 2:
             if packet["round"] > self.round:
                 self.restart(packet["round"])
@@ -216,28 +255,56 @@ class VideoPeer:
         if not isinstance(message_id, str) or not message_id:
             return
         if packet.get("kind") == "ack" and message_id in self.pending:
+            delivery = self.pending[message_id]
+            if delivery.expired(now):
+                return
             self.pending.pop(message_id)
+            delivery.ack_ms = round(1000 * (now - delivery.started), 1)
             self.delivered.add(message_id)
-            self.record("delivered", self.sent[message_id])
+            # A peer's decision describes its driver only. It cannot command ours.
+            decision = RelevanceDecision.from_ack(packet.get("decision"))
+            if decision:
+                self.peer_decisions[message_id] = decision
+            self.record("delivered", self.sent[message_id], attempts=delivery.attempts,
+                        ack_ms=delivery.ack_ms, **(decision.fields() if decision else {}))
         elif packet.get("kind") == "alert" and valid_event(packet):
             self.accept_alert(packet, now)
 
     def accept_alert(self, packet, now):
         message_id = packet["message_id"]
         expected = f"{self.peer_session}-{self.round}-{packet['hazard_type']}-{packet['track_id']}"
-        if packet.get("event_id") != expected or message_id != expected:
+        update = packet.get("is_update", False)
+        if type(update) is not bool or packet.get("event_id") != expected:
+            return
+        if message_id != (expected + UPDATE_SUFFIX if update else expected):
             return
         # The sender echoed our recent heartbeat. This bounds age without
         # comparing unsynchronized laptop clocks or independent clip times.
         if not number_in(packet.get("echo"), now - MAX_REPORT_AGE_S, now):
             return
         if message_id not in self.received:
+            # UDP can deliver the update first or lose the initial message.
+            # Accept a self-contained update, but never let both packets warn.
+            if update:
+                if (not self.agent.wants_updates or needs_stronger_evidence(packet)
+                        or not consistent_evidence(packet)):
+                    return
+                first = self.received.get(expected)
+                if first and (first["frame"] >= packet["frame"] or not needs_stronger_evidence(first)):
+                    return
+            else:
+                newer = self.received.get(expected + UPDATE_SUFFIX)
+                if newer and (packet["frame"] >= newer["frame"] or not needs_stronger_evidence(packet)):
+                    return
             status, reason = assess_remote_report(packet, None, now - packet["echo"], ego_vehicle=self.vehicle)
             if status != "REMOTE_REPORT_NOT_CORROBORATED_LOCALLY":
                 return
+            decision = self.agent.evaluate(packet, now)
             self.received[message_id] = packet
-            self.record("received", packet, fusion_status=status, reason=reason)
-        self.send("ack", message_id=message_id)
+            self.record("received", packet, fusion_status=status, reason=reason, **decision.fields())
+        # Acknowledge receipt even when the receiver chose to ignore the hazard.
+        self.send("ack", message_id=message_id,
+                  decision=self.agent.decisions[message_id].acknowledgment())
 
     def receive(self, now):
         for _ in range(64):
@@ -275,19 +342,30 @@ class VideoPeer:
             if not self.connected:
                 continue
             event_id = f"{self.session}-{self.round}-{event['hazard_type']}-{event['track_id']}"
-            packet = self.send("alert", message_id=event_id, event_id=event_id, sent_at_s=time(),
+            # Stable event identity, independent acknowledgments and retry clocks.
+            message_id = event_id
+            if event.get("is_update"):
+                if not self.peer_wants_updates:
+                    continue
+                message_id += UPDATE_SUFFIX
+            started = monotonic()
+            packet = self.send("alert", message_id=message_id, event_id=event_id, sent_at_s=time(),
                                echo=self.peer_clock, **event)
-            self.sent[event_id] = packet
-            self.pending[event_id] = now + RETRY_SECONDS
+            self.sent[message_id] = packet
+            delivery = Delivery(started, started + RETRY_SECONDS)
+            self.delivery[message_id] = self.pending[message_id] = delivery
             self.record("sent", packet)
 
     def retry_pending(self, now):
-        for message_id, retry_at in list(self.pending.items()):
+        # Only the receiver can compare packet["echo"] with its own clock.
+        # Keep the original echo on retries so they cannot refresh an old alert.
+        for message_id, delivery in list(self.pending.items()):
             packet = self.sent[message_id]
-            if now - packet["echo"] >= MAX_REPORT_AGE_S:
+            if delivery.expired(now):
                 self.pending.pop(message_id)
-                self.record("unconfirmed", packet)
-            elif now >= retry_at and self.connected:
+                self.record("unconfirmed", packet, attempts=delivery.attempts, reason="acknowledgment timeout")
+            elif now >= delivery.retry_at and self.connected:
                 self.connection.sendto(json.dumps(packet).encode(), self.peer)
-                self.pending[message_id] = now + RETRY_SECONDS
+                delivery.attempts += 1
+                delivery.retry_at = now + RETRY_SECONDS
 

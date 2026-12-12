@@ -17,12 +17,43 @@ DESCRIPTIONS = {
     HAZARDS["pothole"]: "Possible pothole",
 }
 WARNING_CONFIDENCE = {"vehicle": 0.5, "pedestrian": 0.5, "pothole": 0.4}
+# Shared by the camera's follow-up check and the receiving agent.
+MIN_WARN_SCORE = 0.60
+ALERT_REASONS = {
+    (HAZARDS["vehicle"], "FORWARD"): "Vehicle growing larger in the forward area",
+    (HAZARDS["vehicle"], "RAPID"): "Rapid growth and downward motion near the center",
+    (HAZARDS["pedestrian"], "CROSSING"): "Person moving into the forward area",
+    (HAZARDS["pedestrian"], "FORWARD"): "Person in the forward area for two frames",
+    (HAZARDS["pothole"], "FORWARD"): "Road damage in the forward area for two frames",
+}
+WATCH_REASONS = {
+    "INSUFFICIENT_HISTORY": "Waiting for enough frames to estimate motion",
+    "SIZE_STABLE": "Too little growth to indicate approach",
+    "APPARENTLY_RECEDING": "Vehicle getting smaller in the image",
+    "INCONSISTENT_GROWTH": "Width and height did not grow together",
+    "OUTSIDE": "Outside the forward warning area",
+    "FIRST_FRAME": "Waiting for a second qualifying frame",
+}
+
+
+def needs_stronger_evidence(report):
+    return (report["confidence"] < MIN_WARN_SCORE
+            or (report["hazard_type"] == HAZARDS["vehicle"] and report.get("evidence") != "RAPID"))
 
 
 def visible(row, width, height):
     group = category(row["vehicle_type"])
-    return group is not None and not (
-        group == "vehicle" and spans_lower_frame(row, width, height, float(row["y_max"]))
+    if group != "vehicle":
+        return group is not None
+    bottom = float(row["y_max"])
+    if spans_lower_frame(row, width, height, bottom):
+        return False
+    # Some dashboard boxes stretch up the windscreen. Hide only low-score,
+    # bottom-anchored boxes so this extra display filter cannot suppress an alert.
+    return not (
+        float(row.get("confidence", 1)) < WARNING_CONFIDENCE["vehicle"]
+        and bottom >= 0.98 * height and float(row["y_min"]) >= 0.40 * height
+        and float(row["x_max"]) - float(row["x_min"]) >= 0.95 * width
     )
 
 
@@ -43,6 +74,21 @@ class CameraEvidence:
     def warned(self, row):
         rule = self.rules[category(row["vehicle_type"])]
         return int(row["track_id"]) in rule.triggered
+
+    def reason_code(self, row):
+        group = category(row["vehicle_type"])
+        if not self.warned(row) and float(row["confidence"]) < WARNING_CONFIDENCE[group]:
+            return "LOW_SCORE"
+        return self.rules[group].reasons.get(int(row["track_id"]))
+
+    def explain(self, row):
+        group = category(row["vehicle_type"])
+        code = self.reason_code(row)
+        if code == "LOW_SCORE":
+            return f"Detection score below {WARNING_CONFIDENCE[group]:.0%} warning threshold"
+        if self.warned(row):
+            return ALERT_REASONS[HAZARDS[group], code]
+        return WATCH_REASONS.get(code, "Monitoring this track")
 
 
 def write_camera_events(motion_path, width, height):
