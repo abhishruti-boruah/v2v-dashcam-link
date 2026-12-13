@@ -61,13 +61,24 @@ def assess_remote_report(report, local, age, *, ego_vehicle=EGO_VEHICLE):
     return "CORROBORATED_HAZARD", "Fresh report matches the local event ID and hazard type"
 
 
+def report_age(now, sent_at):
+    """Return a finite numeric age, or None for invalid timestamps."""
+    if type(now) not in (int, float) or type(sent_at) not in (int, float):
+        return None
+    try:
+        age = now - sent_at
+        return age if isfinite(age) else None
+    except OverflowError:
+        return None
+
+
 def fuse_reports(local_events, remote_reports, now, *, ego_vehicle=EGO_VEHICLE):
     corroborated = set()
     for report in remote_reports:
         event_id = report.get("event_id", "")
         local = local_events.get(event_id)
         sent_at = report.get("sent_at_s")
-        age = now - sent_at if sent_at is not None else None
+        age = report_age(now, sent_at)
         status, reason = assess_remote_report(report, local, age, ego_vehicle=ego_vehicle)
         if status == "CORROBORATED_HAZARD":
             corroborated.add(event_id)
