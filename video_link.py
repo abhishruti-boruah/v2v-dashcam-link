@@ -16,13 +16,13 @@ from PIL import Image, ImageTk
 APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 sys.path[:0] = [str(APP_DIR / folder) for folder in ("02_Perception", "04_V2V_Communication", "05_Agentic_Reasoning")]
 
-from video_clips import CLIPS, CameraPlayback, prepare_clip
+from video_clips import CLIPS, CameraPlayback, prepare_clip, project_videos, recording_sets
 from video_hazards import DESCRIPTIONS, HAZARDS
 from video_peer import PORT, VideoPeer
 from video_review import alert_rows, export_rows, observation_rows, preview_frame
 from video_relevance import ROAD_CONTEXTS
 from video_fleet import FleetPeer, VideoRoom
-from fleet_ui import FleetPanel, FleetSetup
+from fleet_ui import FleetPanel, FleetSetup, combo
 from video_widgets import (AMBER, BACKGROUND, FONT, GREEN, INACTIVE, MUTED, PANEL, TEXT,
                            button, class_counts, clock_text, label, local_addresses, short_name)
 
@@ -344,13 +344,14 @@ class VideoLinkApp:
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<space>", self.toggle_key)
         root.bind("<Escape>", self.escape)
-        self.clips = dict(CLIPS)
+        self.video_folder = APP_DIR / "Videos"
+        self.extra_videos = []
         self.cancel_scan = Event()
         self.scan = None
         self.mode = 0
         self.selected = {1: "pothole", 2: "pedestrian", 3: "vehicle"}
         self.fleet = False
-        self.group = FleetSetup(self, APP_DIR / "Videos")
+        self.group = FleetSetup(self)
         self.room = None
         self.address = tk.StringVar()
         self.road_choice = tk.StringVar(value=ROAD_CONTEXTS["UNKNOWN"])
@@ -359,7 +360,7 @@ class VideoLinkApp:
         self.timer = None
         self.screen_width = root.winfo_screenwidth()
         self.screen_height = root.winfo_screenheight()
-        self.thumbnails = preview_images(min(222, max(132, (self.screen_height - 575) * 8 // 9)))
+        self.thumbnails = preview_images(min(222, max(132, (self.screen_height - 625) * 8 // 9)))
         self.setup()
 
     def clear(self):
@@ -394,7 +395,7 @@ class VideoLinkApp:
     def setup(self):
         self.clear()
         body = tk.Frame(self.root, bg=BACKGROUND)
-        body.pack(padx=26, pady=22)
+        body.pack(padx=26, pady=12)
         header = tk.Frame(body, bg=BACKGROUND)
         header.pack(fill="x")
         label(header, "Dashcam link", 29, TEXT, True).pack(side="left")
@@ -403,7 +404,7 @@ class VideoLinkApp:
                          primary=self.fleet == (n == 3))
             tab.configure(padx=12, pady=6)
             tab.pack(side="right", padx=2)
-        label(body, "Every video checks for vehicles, pedestrians and potholes.", 16, MUTED).pack(anchor="w", pady=(2, 15))
+        label(body, "New videos are scanned for vehicles, pedestrians and potholes on start.", 15, MUTED).pack(anchor="w", pady=(2, 8))
         if self.fleet:
             self.group.draw(body)
             return
@@ -424,30 +425,11 @@ class VideoLinkApp:
 
     def choose_mode(self, mode):
         self.mode = mode
-        if mode == 0 and self.selected[1] == self.selected[2]:
-            self.selected[2] = next(kind for kind in CLIPS if kind != self.selected[1])
         for index, tab in enumerate(self.tabs):
             tab.configure(bg=GREEN if index == mode else INACTIVE, fg=BACKGROUND if index == mode else TEXT)
         for child in self.form.winfo_children():
             child.destroy()
-        self.choices = {}
-        self.selection_titles = {}
-        for vehicle in ([mode] if mode else [1, 2]):
-            header = tk.Frame(self.form, bg=BACKGROUND)
-            header.pack(fill="x", padx=3, pady=(9, 5))
-            self.selection_titles[vehicle] = label(header, "", 16, TEXT, True)
-            self.selection_titles[vehicle].pack(side="left")
-            choose = button(header, "Choose video…", lambda v=vehicle: self.browse(v))
-            choose.configure(pady=4, padx=12)
-            choose.pack(side="right")
-            row = tk.Frame(self.form, bg=BACKGROUND)
-            row.pack(fill="x")
-            for kind, image in self.thumbnails.items():
-                choice = button(row, CLIPS[kind].title, lambda v=vehicle, k=kind: self.choose_clip(v, k))
-                choice.configure(image=image, compound="top", padx=3, pady=4)
-                choice.pack(side="left", fill="x", expand=True, padx=3)
-                self.choices[vehicle, kind] = choice
-        self.refresh_choices()
+        self.draw_pickers(self.form)
         context = tk.Frame(self.form, bg=BACKGROUND)
         context.pack(fill="x", padx=3, pady=(13, 0))
         label(context, "Road context (demo)" if not mode else "This laptop’s context (demo)",
@@ -470,39 +452,108 @@ class VideoLinkApp:
         button(self.form, action, self.start, True).pack(fill="x", pady=(20, 0))
         self.center()
 
-    def choose_clip(self, vehicle, kind):
+    @property
+    def local_vehicles(self):
         if self.fleet:
-            for other in self.group.local:
-                if vehicle != other and self.selected[other] == kind:
-                    self.selected[other] = self.selected[vehicle]
-            self.selected[vehicle] = kind
-            self.group.refresh()
-            return
-        other = 3 - vehicle
-        if self.mode == 0 and self.selected[other] == kind:
-            self.selected[other] = self.selected[vehicle]
+            return self.group.local
+        return (self.mode,) if self.mode else (1, 2)
+
+    def draw_pickers(self, parent):
+        paths = project_videos(self.video_folder)
+        self.sets = recording_sets(self.video_folder, paths, 3 if self.fleet else 2)
+        self.options = list(CLIPS) + paths
+        self.set_picker = None
+        if self.sets:
+            header = tk.Frame(parent, bg=BACKGROUND)
+            header.pack(fill="x", padx=3, pady=(3, 6))
+            label(header, "Video set", 16, GREEN, True).pack(side="left", padx=(0, 15))
+            self.set_picker = combo(header, None, ["Individual videos", *self.sets], 31, self.choose_set)
+            self.set_picker.pack(side="left", fill="x", expand=True)
+        self.pickers = {}
+        self.choices = {}
+        used = set()
+        for vehicle in self.local_vehicles:
+            if self.selected[vehicle] in used:
+                self.selected[vehicle] = next(key for key in CLIPS if key not in used)
+            used.add(self.selected[vehicle])
+            header = tk.Frame(parent, bg=BACKGROUND)
+            header.pack(fill="x", padx=3, pady=3)
+            label(header, f"Vehicle {vehicle}", 16, TEXT, True).pack(side="left", padx=(0, 15))
+            picker = combo(header, None, [], 38)
+            picker.bind("<<ComboboxSelected>>", lambda _, v=vehicle, p=picker:
+                        self.choose_clip(v, self.options[p.current()]))
+            picker.pack(side="left", fill="x", expand=True, padx=(0, 9))
+            self.pickers[vehicle] = picker
+            choose = button(header, "Choose video…", lambda v=vehicle: self.browse(v))
+            choose.configure(pady=4, padx=12)
+            choose.pack(side="right")
+            if not self.fleet:
+                row = tk.Frame(parent, bg=BACKGROUND)
+                row.pack(fill="x")
+                for kind, image in self.thumbnails.items():
+                    choice = button(row, CLIPS[kind].title, lambda v=vehicle, k=kind: self.choose_clip(v, k))
+                    choice.configure(image=image, compound="top", padx=3, pady=4)
+                    choice.pack(side="left", fill="x", expand=True, padx=3)
+                    self.choices[vehicle, kind] = choice
+        self.refresh_choices()
+
+    def choose_set(self, _=None):
+        paths = self.sets.get(self.set_picker.get())
+        if paths:
+            # On a guest laptop only the cameras assigned to this role are local.
+            for v in self.local_vehicles:
+                self.selected[v] = paths[v]
+            self.refresh_choices()
+
+    def choose_clip(self, vehicle, kind):
+        for other in self.local_vehicles:
+            if vehicle != other and self.selected[other] == kind:
+                self.selected[other] = self.selected[vehicle]
         self.selected[vehicle] = kind
         self.refresh_choices()
 
     def refresh_choices(self):
-        for vehicle, title in self.selection_titles.items():
-            clip = self.clips[self.selected[vehicle]]
-            title.configure(text=f"Vehicle {vehicle}   /   {short_name(clip.title)}",
-                            fg=TEXT if clip.key in CLIPS else GREEN)
+        for item in self.extra_videos + list(self.selected.values()):
+            if item not in self.options:
+                self.options.append(item)
+        names = []
+        for item in self.options:
+            if item in CLIPS:
+                name = CLIPS[item].title
+            elif item.is_relative_to(self.video_folder):
+                name = item.relative_to(self.video_folder).as_posix()
+                if item.parent == self.video_folder:
+                    name = "Videos / " + name
+            else:
+                name = f"{item.parent.name}/{item.name}"
+            names.append(name)
+        for v, picker in self.pickers.items():
+            picker.configure(values=names)
+            picker.current(self.options.index(self.selected[v]))
+        if self.set_picker:
+            active = next((name for name, paths in self.sets.items()
+                           if all(paths[v] == self.selected[v] for v in self.local_vehicles)), None)
+            self.set_picker.set(active or "Individual videos")
         for (vehicle, kind), choice in self.choices.items():
             selected = self.selected[vehicle] == kind
             choice.configure(bg=GREEN if selected else INACTIVE, fg=BACKGROUND if selected else TEXT)
 
-    def browse(self, vehicle, path=None):
-        if path is None:
-            path = filedialog.askopenfilename(parent=self.root, title=f"Choose Vehicle {vehicle} recording",
-                                              filetypes=[("Videos", "*.mp4 *.avi *.mkv *.mov *.m4v *.webm"), ("All files", "*.*")])
-        if not path:
-            return
+    def browse(self, vehicle):
+        path = filedialog.askopenfilename(parent=self.root, title=f"Choose Vehicle {vehicle} recording",
+                                          filetypes=[("Videos", "*.mp4 *.avi *.mkv *.mov *.m4v *.webm"), ("All files", "*.*")])
+        if path:
+            path = Path(path).resolve()
+            if path not in self.extra_videos:
+                self.extra_videos.append(path)
+            self.choose_clip(vehicle, path)
+
+    def scan_videos(self, inputs, ready):
+        """Scan sequentially off the UI thread before opening any cameras or sockets."""
         self.clear()
         body = tk.Frame(self.root, bg=BACKGROUND)
         body.pack(padx=28, pady=25)
-        label(body, f"Vehicle {vehicle}   /   {short_name(Path(path).name, 36)}", 21, TEXT, True).pack(anchor="w")
+        heading = label(body, "Preparing recordings…", 21, TEXT, True)
+        heading.pack(anchor="w")
         label(body, "Checking every frame for vehicles, pedestrians and potholes.", 15, MUTED).pack(anchor="w", pady=10)
         bar = ttk.Progressbar(body, length=480)
         bar.pack(fill="x", pady=5)
@@ -512,60 +563,85 @@ class VideoLinkApp:
         self.center()
         self.cancel_scan.clear()
         self.progress = None
-
-        def progress(frame, count):
-            if self.cancel_scan.is_set():
-                raise CancelledError()
-            self.progress = (frame, count)
-
         cache = APP_DIR / "03_Detection_Reports" / "ImportedVideos"
+
+        def scan():
+            clips = {}
+            for i, (v, item) in enumerate(inputs.items(), 1):
+                if item in CLIPS:
+                    clips[v] = CLIPS[item]
+                    continue
+
+                def progress(frame, count):
+                    if self.cancel_scan.is_set():
+                        raise CancelledError()
+                    self.progress = (i, v, item.name, frame, count)
+
+                progress(0, 0)
+                clips[v] = prepare_clip(item, cache, progress)
+            return clips
+
         worker = ThreadPoolExecutor(max_workers=1)
-        self.scan = worker.submit(prepare_clip, Path(path), cache, progress)
+        self.scan = worker.submit(scan)
         worker.shutdown(wait=False)
 
         def poll():
             if not self.scan.done():
                 if self.progress:
-                    frame, count = self.progress
-                    bar.configure(value=frame, maximum=count)
-                    status.configure(text=f"Analyzing frame {frame} of {count}   ·   {frame / count:.0%}")
+                    i, v, name, frame, count = self.progress
+                    heading.configure(text=f"{i}/{len(inputs)}   ·   V{v}   /   {short_name(name, 29)}")
+                    bar.configure(value=frame, maximum=count or 1)
+                    status.configure(text=f"Analyzing frame {frame} of {count}   ·   {frame / count:.0%}"
+                                     if count else "Checking saved detections…")
                 if self.cancel_scan.is_set():
                     status.configure(text="Cancelling…")
                 self.timer = self.root.after(100, poll)
                 return
             future, self.scan = self.scan, None
             self.timer = None
-            self.setup()
             if self.cancel_scan.is_set():
+                self.setup()
                 return
             try:
-                clip = future.result()
+                clips = future.result()
             except (OSError, ValueError, cv2.error) as error:
-                messagebox.showerror("Video import", str(error), parent=self.root)
+                self.fail(error)
                 return
-            self.clips[clip.key] = clip
-            self.choose_clip(vehicle, clip.key)
+            ready(clips)
 
         poll()
 
     def start(self):
         try:
             host = None
-            local = self.group.local if self.fleet else ((self.mode,) if self.mode else (1, 2))
+            local = self.local_vehicles
             if 1 not in local:
                 address = IPv4Address(self.address.get().strip())
                 if address.is_unspecified or address.is_multicast or str(address) == "255.255.255.255":
                     raise ValueError("Enter the IPv4 address shown on Vehicle 1.")
                 host = (str(address), PORT)
+            plan = self.group.plan() if self.fleet and 1 in local else None
+            inputs = {v: self.selected[v] for v in local}
+            if any(item not in CLIPS for item in inputs.values()):
+                self.scan_videos(inputs, lambda clips: self.open_session(clips, host, plan))
+            else:
+                self.open_session({v: CLIPS[item] for v, item in inputs.items()}, host, plan)
+        except (OSError, ValueError, cv2.error) as error:
+            self.fail(error)
+
+    def open_session(self, clips, host, plan):
+        try:
+            if len({clip.key for clip in clips.values()}) != len(clips):
+                raise ValueError("Two cameras selected the same recording. Choose a different video for each.")
             self.clear()
             logs = APP_DIR / "03_Detection_Reports" / "VideoLink"
             logs.mkdir(parents=True, exist_ok=True)
-            if self.fleet and 1 in local:
-                self.room = VideoRoom(self.group.plan(), **({} if len(local) == 3 else {"bind": "0.0.0.0", "port": PORT}))
+            if plan is not None:
+                self.room = VideoRoom(plan, **({} if len(clips) == 3 else {"bind": "0.0.0.0", "port": PORT}))
                 self.resources.callback(self.room.close)
                 host = ("127.0.0.1", self.room.connection.getsockname()[1])
-            for vehicle in local:
-                camera = CameraPlayback(self.clips[self.selected[vehicle]])
+            for vehicle, clip in clips.items():
+                camera = CameraPlayback(clip)
                 self.resources.callback(camera.close)
                 if self.fleet:
                     link = FleetPeer(vehicle, camera, logs / f"fleet-{vehicle}.jsonl", host)

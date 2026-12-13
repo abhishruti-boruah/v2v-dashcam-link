@@ -13,11 +13,75 @@ import cv2
 
 import v2v_demo
 from motion_analysis import motion_rows, write_motion_report
-from video_clips import CLIPS, CameraPlayback, prepare_clip
+from video_clips import CLIPS, CameraPlayback, prepare_clip, project_videos, recording_sets
 from video_hazards import HAZARDS, CameraEvidence, visible, write_camera_events
 from road_detection import Detector, Tracker
 from video_peer import VideoPeer
 from video_review import alert_rows, export_rows, observation_rows, preview_frame
+
+
+class RecordingSetTests(unittest.TestCase):
+    def test_project_sets_map_every_camera_to_its_file(self):
+        folder = Path(__file__).resolve().parents[1] / "Videos"
+        paths = project_videos(folder)
+        pairs = recording_sets(folder, paths, 2)
+        triples = recording_sets(folder, paths, 3)
+        self.assertIn("Ford_SameRoad", pairs)
+        self.assertNotIn("data2_3veh", pairs)
+        self.assertNotIn("data3_2veh", triples)
+        self.assertEqual([pairs["data3_2veh"][v].name for v in (1, 2)],
+                         ["V1_Steady.mp4", "V2_Steady.mp4"])
+        for name in ("data1_3veh", "data2_3veh"):
+            self.assertEqual(set(triples[name]), {1, 2, 3})
+            for v, path in triples[name].items():
+                self.assertEqual(path.parent, folder / name)
+                self.assertTrue(path.name.startswith(f"V{v}_"))
+        self.assertNotIn(folder / "animated.mp4", paths)
+
+    def test_discovery_keeps_nested_and_ambiguous_files_selectable(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        files = ["V1.mp4", "V2.mp4", "Day/Pair/V2.MOV", "Day/Pair/v1.mp4",
+                 "Other/V1.mp4", "Other/V2.mp4", "Other/V2_extra.webm",
+                 "Other/Class1_Vehicles.mp4", "Class1_Vehicles.mp4", "notes.txt"]
+        for name in files:
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        paths = project_videos(folder)
+        self.assertEqual(set(paths), {folder / name for name in files[:-2]})
+        self.assertEqual(recording_sets(folder, paths, 2),
+                         {"Day/Pair": {1: folder / "Day/Pair/v1.mp4", 2: folder / "Day/Pair/V2.MOV"}})
+        self.assertFalse(recording_sets(folder, paths, 3))
+
+    def test_switching_set_only_changes_local_cameras_and_defers_scanning(self):
+        from video_link import VideoLinkApp
+        app = VideoLinkApp.__new__(VideoLinkApp)
+        app.fleet = True
+        app.group = Mock(local=(3,))
+        app.selected = {1: "vehicle", 2: "pedestrian", 3: "pothole"}
+        app.set_picker = Mock()
+        app.set_picker.get.return_value = "clips"
+        app.sets = {"clips": {v: Path(f"V{v}.mp4") for v in (1, 2, 3)}}
+        app.refresh_choices = Mock()
+        app.address = Mock()
+        app.address.get.return_value = "127.0.0.1"
+        app.scan_videos = Mock()
+        app.choose_set()
+        app.scan_videos.assert_not_called()
+        self.assertEqual(app.selected, {1: "vehicle", 2: "pedestrian", 3: Path("V3.mp4")})
+        app.start()
+        self.assertEqual(app.scan_videos.call_args.args[0], {3: Path("V3.mp4")})
+        app.fleet, app.mode = False, 0
+        app.choose_set()
+        app.start()
+        self.assertEqual(app.scan_videos.call_args.args[0], {1: Path("V1.mp4"), 2: Path("V2.mp4")})
+
+    def test_lfs_placeholder_explains_how_to_download_the_clip(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        path = folder / "V1.mp4"
+        path.write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
+        with self.assertRaisesRegex(ValueError, "git lfs pull"):
+            prepare_clip(path, folder / "cache")
 
 
 class VideoLinkTests(unittest.TestCase):
@@ -497,8 +561,9 @@ class VideoLinkTests(unittest.TestCase):
             ("V2_Follower(1).mp4", 730, "SUV", (.49, .46)),
         ]:
             with self.subTest(filename=filename, frame=frame):
-                path = Path(__file__).resolve().parents[1] / "Videos" / filename
-                if not path.is_file() or path.stat().st_size < 1024:
+                path = Path(__file__).resolve().parents[1] / "Videos" / "data2_3veh" / filename
+                self.assertTrue(path.is_file(), f"Missing test video {path}")
+                if path.stat().st_size < 1024:
                     self.skipTest("Dashcam footage requires the Git LFS videos")
                 capture = cv2.VideoCapture(str(path))
                 try:

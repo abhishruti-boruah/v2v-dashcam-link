@@ -51,6 +51,33 @@ CLIPS = {
 }
 
 
+VIDEO_TYPES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
+
+
+def project_videos(folder):
+    """Discover recordings without decoding them, including sets beside a packaged app."""
+    bundled = {clip.path.name.casefold() for clip in CLIPS.values()}
+    return sorted((p for p in folder.rglob("*")
+                   if p.suffix.lower() in VIDEO_TYPES and p.is_file()
+                   and not (p.parent == folder and p.name.casefold() in bundled)),
+                  key=lambda p: p.relative_to(folder).as_posix().casefold())
+
+
+def recording_sets(folder, paths, count):
+    """A subfolder must contain exactly one Vn file for each camera in the mode."""
+    groups = defaultdict(lambda: defaultdict(list))
+    for path in paths:
+        match = re.match(r"V([1-9][0-9]*)(?:[ _.-]|$)", path.stem, re.IGNORECASE)
+        if path.parent != folder and match:
+            groups[path.parent][int(match[1])].append(path)
+    required = set(range(1, count + 1))
+    return {
+        parent.relative_to(folder).as_posix(): {v: files[0] for v, files in cameras.items()}
+        for parent, cameras in groups.items()
+        if set(cameras) == required and all(len(files) == 1 for files in cameras.values())
+    }
+
+
 def valid_clip_id(key):
     return isinstance(key, str) and (key in CLIPS or re.fullmatch(r"user-[a-f0-9]{64}", key) is not None)
 
@@ -73,6 +100,8 @@ def check_duration(info):
 def prepare_clip(path, cache, progress=None):
     """Index a new video locally. A renamed copy shares its identity and detections."""
     path = Path(path).resolve()
+    if path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs.github.com/spec/"):
+        raise ValueError(f"{path.name} is a Git LFS pointer. Run git lfs pull in the project folder.")
     video_hash = digest(path)
     for sample_clip in CLIPS.values():
         if sample_clip.video_hash == video_hash:

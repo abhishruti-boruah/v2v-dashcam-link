@@ -1,12 +1,29 @@
 # V2V Dashcam Link
 
-Double-click **V2V Dashcam Link.exe** for the local two- and three-vehicle upgrade, or run `.venv\Scripts\python.exe video_link.py`. The older **V2V Video Link.exe** still opens the two-vehicle version. Every recording is checked for **vehicles, pedestrians and potholes**. The app includes the three original recordings, their per-frame detections and the models used to scan local videos.
+Double-click **V2V Dashcam Link.exe** on Windows or run `.venv\Scripts\python.exe video_link.py`. One player supports both two and three vehicles. Every recording is checked for vehicles, pedestrians and potholes.
+
+## Choose a video set
+
+Select the vehicle count, then choose a folder in **Video set**. The player assigns each recording by its V1, V2 or V3 filename. You can still change one camera using its dropdown or **Choose video…**. Confirm the simulated road settings separately.
+
+| Mode | Video set | Recordings | Suggested demo setting |
+| --- | --- | --- | --- |
+| [3 vehicles](03_Detection_Reports/Review/video-sets-three.png) | [data1_3veh](Videos/data1_3veh) | Photographic series, 40 seconds | 40 s crossing · opposite directions |
+| 3 vehicles | [data2_3veh](Videos/data2_3veh) | The three 40-second videos with (1) in their names | 40 s crossing · opposite directions |
+| [2 vehicles](03_Detection_Reports/Review/video-sets-two.png) | [data3_2veh](Videos/data3_2veh) | Steady pair, 10 seconds | V2 follows V1 in the same lane |
+| 2 vehicles | [Ford_SameRoad](Videos/Ford_SameRoad) | Michigan dashcams, 40 seconds | Unknown road relationship for review |
+
+Click **Play**, **Host session** or **Join session** to start scanning. The first scan can take several minutes per recording. Only cameras assigned to this laptop are scanned. Cancel returns to setup and keeps completed scans cached. With **Unknown road relationship** selected, two-vehicle sessions exchange reports without driver warnings.
+
+To add a set, put one video per camera into a new subfolder of `Videos` beside the player. Use names such as `V1.mp4`, `V2_Follower.mp4` and, for three vehicles, `V3_Opposite.mp4`. Return to Setup or reopen the player to refresh the lists. Incomplete sets and folders with duplicate camera numbers remain available through the individual video lists. If you copy only the executable, the three bundled examples and **Choose video…** still work.
+
+The [archive](Archive) keeps the old two-camera executable, the animation and the annotated ALL_obs replay outside the active video lists. The original [ALL_obs recording](Videos/ALL_obs.mp4) and its detection reports remain in place.
 
 ## Try three vehicles on one laptop
 
 1. Click **3 vehicles**. Keep **One laptop · V1 + V2 + V3** selected.
 2. For a quick check, leave **Damaged road**, **Crossing** and **Highway** selected. You can also pick recordings in the project's `Videos` folder from the lists, or click **Choose video…** to open other files. Each vehicle needs a different recording. Imported videos are scanned once and the results are cached locally.
-3. For the three bundled examples, select **V2 follows V1 · V3 oncoming** and click **Play all three videos**. V2 can warn about V1's pothole while V3 monitors the report from the other lane. For the 40-second recordings, use the default **40 s crossing · opposite directions** with `V1_Leader(1).mp4`, `V2_Follower(1).mp4` and `V3_Opposite (1).mp4`, respectively. Its 300 m radio range and simulated stops on either side of the crossing keep V1 and V3 in contact while the pedestrian crosses.
+3. For the three bundled examples, select **V2 follows V1 · V3 oncoming** and click **Play all three videos**. V2 can warn about V1's pothole while V3 monitors the report from the other lane. For the tested 40-second recordings, select **data2_3veh** and use the default **40 s crossing · opposite directions**. Its 300 m radio range and simulated stops on either side of the crossing keep V1 and V3 in contact while the pedestrian crosses.
 4. Press **Space** to pause or resume. Open **Review → Alert history** to see each route, score, delivery status and decision. Select a row for the reason and simulated distance. **Export CSV** saves the current view. **Setup → 2 vehicles** returns to the original pair mode.
 
 In a local replay of the three 40-second `(1)` recordings with the crossing preset, all 48 addressed reports were acknowledged. V2 warned for V1's pothole at 10.54 s. It monitored a second pothole at 19.33 s with a score of 57.74%, below the 60% warning threshold. V3 warned for V1's pedestrian reports at 17.00 s and 25.75 s. V1 warned for V3's pedestrian report at 29.54 s.
@@ -130,7 +147,7 @@ In a two-process [localhost test](03_Detection_Reports/Review/loopback.csv), Veh
 
 ## Test another recording
 
-To reproduce the pothole warning in the Steady clips, choose `Videos/V1_Steady.mp4` for V1 and `Videos/V2_Steady.mp4` for V2. Select **V2 follows V1 in the same lane** and play from the start. In a local UDP replay, V2 displayed **Possible pothole** at 2.38 s (frame 58). At frame 108 the visible pothole still has a box and the last warning appears in grey. [Replay log](03_Detection_Reports/Review/steady-pothole.csv)
+To reproduce the pothole warning in the Steady clips, select **2 vehicles → Video set → data3_2veh**. Select **V2 follows V1 in the same lane** and play from the start. In a local UDP replay, V2 displayed **Possible pothole** at 2.38 s (frame 58). At frame 108 the visible pothole still has a box and the last warning appears in grey. [Replay log](03_Detection_Reports/Review/steady-pothole.csv)
 
 For real footage of two separate cars on the same Michigan road, import `Videos/Ford_SameRoad/V1.mp4` and `Videos/Ford_SameRoad/V2.mp4`. Both clips cover the same 40 seconds. Lane positions vary during the drive. [Footage source and timestamps](Videos/Ford_SameRoad/SOURCE.md)
 
@@ -144,7 +161,7 @@ The first scan runs locally before playback and can take longer than the video. 
 
 ## Use two Windows laptops
 
-1. Copy the **same updated V2V Video Link.exe** into a writable folder on each laptop. Both sides must use the new camera protocol. Connect both laptops to the same Wi-Fi or hotspot.
+1. Copy the **same updated V2V Dashcam Link.exe** into a writable folder on each laptop. Both sides must use the new camera protocol. Connect both laptops to the same Wi-Fi or hotspot.
 2. On laptop 1 select **Vehicle 1 · Host**, choose a clip and select **V2 follows V1 in the same lane** in **This laptop’s context (demo)**. Click **Host session** and keep the address shown on screen.
 3. On laptop 2 select **Vehicle 2 · Join**, choose a different clip, select the same road relationship, enter laptop 1’s Wi-Fi IPv4 address and click **Join session**. Each laptop uses its own selection for incoming reports.
 4. Once **Connected** appears, click **Play** on laptop 1. It controls pause and replay for both screens. The shorter clip stops at its last frame and continues receiving alerts.
@@ -178,7 +195,7 @@ The [two-process test log](03_Detection_Reports/VideoIndex/udp_mixed_video_test.
 
 ## Run in VS Code on Windows
 
-When cloning this project from GitHub, install Git LFS and run `git lfs install` before `git clone`. If you already cloned it, run `git pull` and then `git lfs pull` in the project folder to download the Windows executable, both 40-second dashcam recordings and `Videos/animated.mp4`.
+When cloning this project from GitHub, install Git LFS and run `git lfs install` before `git clone`. If you already cloned it, run `git pull` and then `git lfs pull` in the project folder to download the Windows player and the video sets, including all three numbered folders in `Videos`.
 
 Open a PowerShell terminal at the project root. Use the existing `.venv`. On a fresh checkout, create it with `py -3.13 -m venv .venv`, then run `.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 

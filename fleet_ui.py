@@ -7,7 +7,6 @@ from PIL import Image, ImageTk
 
 from fleet_road import DEFAULT_PRESET, PRESETS, VEHICLES, RoadPlan, Route
 from video_hazards import DESCRIPTIONS
-from video_clips import CLIPS
 from video_widgets import (AMBER, BACKGROUND, FONT, GREEN, INACTIVE, MUTED, PANEL, TEXT,
                            button, class_counts, clock_text, label, local_addresses, short_name)
 
@@ -33,9 +32,8 @@ def combo(parent, variable, choices, width, callback=None):
 class FleetSetup:
     """Keep host inputs across video scans, playback and role changes."""
 
-    def __init__(self, app, video_folder):
+    def __init__(self, app):
         self.app = app
-        self.video_folder = video_folder
         self.role = tk.StringVar(value=next(iter(ROLES)))
         self.preset = tk.StringVar(value=DEFAULT_PRESET)
         self.rows = {v: [tk.StringVar() for _ in range(7)] for v in VEHICLES}
@@ -78,24 +76,7 @@ class FleetSetup:
         role.pack(fill="x", pady=(0, 8))
         label(role, "Run on this laptop", 15, TEXT, True).pack(side="left", padx=12, pady=10)
         combo(role, self.role, ROLES, 30, lambda _: app.setup()).pack(side="right", padx=12)
-        # Keep all local recordings distinct, including after switching from two vehicles.
-        used = set()
-        self.pickers = {}
-        for v in self.local:
-            if app.selected[v] in used:
-                app.selected[v] = next(k for k in app.clips if k not in used)
-            used.add(app.selected[v])
-            row = tk.Frame(body, bg=BACKGROUND)
-            row.pack(fill="x", pady=3)
-            label(row, f"Vehicle {v}", 16, TEXT, True).pack(side="left", padx=(0, 16))
-            picker = combo(row, None, [], 39)
-            picker.bind("<<ComboboxSelected>>", lambda _, n=v, p=picker: self.select(n, p.current()))
-            picker.pack(side="left", fill="x", expand=True, padx=(0, 10))
-            self.pickers[v] = picker
-            choose = button(row, "Choose video…", lambda n=v: app.browse(n))
-            choose.configure(padx=12, pady=4)
-            choose.pack(side="right")
-        self.refresh()
+        app.draw_pickers(body)
         if 1 in self.local:
             self.road_form(body)
             if len(self.local) < 3:
@@ -112,31 +93,6 @@ class FleetSetup:
             action = "Join session"
         button(body, action, app.start, True).pack(fill="x", pady=(9, 0))
         app.center()
-
-    def select(self, vehicle, index):
-        if index < 0:
-            return
-        item = self.choices[index]
-        if item in self.app.clips:
-            self.app.choose_clip(vehicle, item)
-        else:
-            self.app.browse(vehicle, item)
-
-    def refresh(self):
-        clips = self.app.clips
-        # Offer project videos without running inference until one is selected.
-        loaded = {c.path.resolve() for c in clips.values()}
-        bundled = {c.path.name for c in CLIPS.values()}
-        types = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
-        paths = sorted(p for p in self.video_folder.glob("*")
-                       if p.suffix.lower() in types and p.is_file() and p.resolve() not in loaded
-                       and p.name not in bundled)
-        self.choices = list(clips) + paths
-        names = [short_name(c.title, 38) for c in clips.values()]
-        names.extend(f"Videos / {short_name(p.name, 36)}" for p in paths)
-        for v, picker in self.pickers.items():
-            picker.configure(values=names)
-            picker.current(self.choices.index(self.app.selected[v]))
 
     def road_form(self, body):
         title = tk.Frame(body, bg=BACKGROUND)
