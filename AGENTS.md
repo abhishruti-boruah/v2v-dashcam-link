@@ -1,5 +1,11 @@
 # V2V Dashcam Link
 
+## Clean up after project updates
+
+Before finishing an edit, run `python -B scripts/clean_project_cache.py` from the checkout. It removes ignored Python bytecode caches in the project's source directories. Use `--preview` to list candidates without deleting them. This checkout also runs the script after a Git commit.
+
+When the update replaces a project file, check its callers, dashboard discovery, packaging, tests and documentation before removing it. Include confirmed obsolete files from that update in its diff. Preserve user edits, recordings, models, reports, session data and archives unless their removal is specifically requested. Treat a missing code reference or a Git ignore rule alone as insufficient evidence for deletion.
+
 ## Publish completed Codex changes to GitHub
 
 The repository owner wants completed Codex edits from the VS Code checkout published automatically to `jbora890/v2v-dashcam-link`. Include publication in each editing task unless the user requests a local-only change.
