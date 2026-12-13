@@ -13,7 +13,7 @@ def build(destination):
     with TemporaryDirectory() as folder:
         command = [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-            "--log-level", "WARN", "--name", "V2V Video Link", "--distpath", str(destination),
+            "--log-level", "WARN", "--name", "V2V Dashcam Link", "--distpath", str(destination),
             "--workpath", str(Path(folder) / "work"), "--specpath", folder,
         ]
         for package in ("02_Perception", "04_V2V_Communication", "05_Agentic_Reasoning"):
@@ -22,7 +22,8 @@ def build(destination):
             for directory, extension in (("Videos", "mp4"), ("03_Detection_Reports/VideoIndex", "csv")):
                 source = ROOT / directory / f"{stem}.{extension}"
                 command.extend(["--add-data", f"{source};{directory}"])
-        for asset in ("road_users.onnx", "pothole_demo.onnx", "pothole_roads.onnx", "pothole_roads.LICENSE.txt"):
+        for asset in ("road_users.onnx", "pothole_demo.onnx", "pothole_roads.onnx", "pothole_roads.LICENSE.txt",
+                      "indian_vehicles.onnx", "indian_vehicles.LICENSE.txt"):
             command.extend(["--add-data", f"{ROOT / 'Models' / asset};Models"])
         subprocess.run([*command, str(ROOT / "video_link.py")], check=True)
 

@@ -78,7 +78,7 @@ def prepare_clip(path, cache, progress=None):
         if sample_clip.video_hash == video_hash:
             return sample_clip
     model_key = "".join(digest(MODELS / name) for name in MODEL_SPECS)
-    version = hashlib.sha256(("pothole-ensemble-v1:" + model_key).encode()).hexdigest()[:16]
+    version = hashlib.sha256(("road-surface-traffic-v2:" + model_key).encode()).hexdigest()[:16]
     tracks = cache / f"{version}-{video_hash}.csv"
     checksum = tracks.with_suffix(".sha256")
     if not (tracks.is_file() and checksum.is_file() and digest(tracks) == checksum.read_text().strip()):

@@ -4,12 +4,13 @@ from collections import Counter
 import csv
 
 from road_classes import category
-from semantic_hazard_detection import ForwardEvidence, HAZARD_TYPE, PEDESTRIAN_HAZARD, spans_lower_frame, write_events
+from semantic_hazard_detection import (ForwardEvidence, HAZARD_TYPE, PEDESTRIAN_HAZARD, POTHOLE_HAZARD,
+                                       spans_lower_frame, write_events)
 
 HAZARDS = {
     "vehicle": HAZARD_TYPE,
     "pedestrian": PEDESTRIAN_HAZARD,
-    "pothole": "POSSIBLE_POTHOLE_AHEAD",
+    "pothole": POTHOLE_HAZARD,
 }
 DESCRIPTIONS = {
     HAZARD_TYPE: "Approaching vehicle",

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
+import cv2
 
 import v2v_demo
 from motion_analysis import motion_rows, write_motion_report
@@ -260,7 +261,7 @@ class VideoLinkTests(unittest.TestCase):
         self.guest.process(first, self.address, self.clock.return_value)
         self.assertFalse(self.guest.received)
         self.advance(10.0)
-        self.assertEqual(len(self.guest.received), 17)
+        self.assertEqual(len(self.guest.received), 19)
         self.assertEqual(self.host.delivered, set(self.guest.received))
         self.assertNotIn(first["message_id"], self.guest.received)
 
@@ -478,10 +479,45 @@ class VideoLinkTests(unittest.TestCase):
         road_damage = network([[300, 350, 80, 40, 0.47]])
         potholes = network([[301, 350, 80, 40, 0.88], [450, 355, 70, 40, 0.79],
                             [200, 360, 40, 30, 0.51]])
-        with patch("road_detection.cv2.dnn.readNetFromONNX", side_effect=[road_users, road_damage, potholes]):
+        # The second pass on the cropped road sees no additional damage.
+        road_damage.forward.side_effect = [road_damage.forward.return_value, road_users.forward.return_value]
+        with patch("road_detection.cv2.dnn.readNetFromONNX", side_effect=[road_users, road_damage, potholes, road_users]):
             detector = Detector()
         found = list(detector(np.zeros((640, 640, 3), dtype=np.uint8)))
         self.assertEqual([(name, score) for name, score, _ in found], [("pothole", 0.88), ("pothole", 0.79)])
+
+    def test_imported_dashcam_roadside_pits_and_auto_rickshaw(self):
+        detector = Detector()
+        for filename, frame, expected, center in [
+            ("V1_Leader(1).mp4", 128, None, None),
+            ("V3_Opposite (1).mp4", 128, None, None),
+            ("V1_Leader(1).mp4", 268, "pothole", (.28, .70)),
+            ("V1_Leader(1).mp4", 465, "pothole", (.23, .82)),
+            ("V1_Leader(1).mp4", 344, "auto-rickshaw", (.69, .46)),
+            ("V2_Follower(1).mp4", 730, "SUV", (.49, .46)),
+        ]:
+            with self.subTest(filename=filename, frame=frame):
+                path = Path(__file__).resolve().parents[1] / "Videos" / filename
+                if not path.is_file() or path.stat().st_size < 1024:
+                    self.skipTest("Dashcam footage requires the Git LFS videos")
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, frame - 1)
+                    ok, image = capture.read()
+                    self.assertTrue(ok)
+                finally:
+                    capture.release()
+                found = list(detector(image))
+                if expected is None:
+                    self.assertFalse(any(label == "pothole" for label, _, _ in found))
+                else:
+                    h, w = image.shape[:2]
+                    x, y = center
+                    labels = [label for label, _, (l, u, r, b) in found if l <= x*w <= r and u <= y*h <= b]
+                    self.assertIn(expected, labels)
+                    self.assertNotIn("truck", labels)
+                    if expected == "pothole":
+                        self.assertEqual(sum(label == "pothole" for label, _, _ in found), 1)
 
     def test_overlapping_objects_keep_independent_track_ids(self):
         tracker = Tracker()

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import v2v_demo  # Set the project module search path.
-from fleet_road import FleetAgent, PEDESTRIAN, POTHOLE, PRESETS, RoadPlan, Route, VEHICLE
+from fleet_road import DEFAULT_PRESET, FleetAgent, PEDESTRIAN, POTHOLE, PRESETS, RoadPlan, Route, VEHICLE
 from video_clips import CameraPlayback
 from video_fleet import FleetPeer, VideoRoom
 from video_review import alert_rows, export_rows
@@ -32,7 +32,7 @@ class RoadTests(unittest.TestCase):
     def decide(self, sender=1, plan=CROSSING, now=100, age=.1, **kwargs):
         event = detection(**kwargs)
         eid = f"{sender}-{event['hazard_type']}-{event['track_id']}"
-        packet = dict(event, sender=sender, receiver=2, event_id=eid, echo=now-age,
+        packet = dict(event, sender=sender, receiver=self.agent.receiver, event_id=eid, echo=now-age,
                       message_id=eid + ("-update" if event["is_update"] else ""),
                       **plan.location(sender, event["video_time_s"], event["hazard_type"]))
         return self.agent.evaluate(packet, now, plan, event["video_time_s"])
@@ -40,13 +40,14 @@ class RoadTests(unittest.TestCase):
     def test_presets_round_trip_and_opposite_cameras_at_crossing(self):
         for plan in PRESETS.values():
             self.assertEqual(RoadPlan.parse(plan.wire()), plan)
-        plan = next(p for name, p in PRESETS.items() if name.startswith("40 s"))
+        plan = PRESETS[DEFAULT_PRESET]
         self.assertFalse(plan.nearby(1, 3, 0))
         self.assertTrue(plan.nearby(1, 3, 25))
+        self.assertTrue(plan.nearby(3, 1, 30))
         for v in (1, 3):
-            self.assertEqual(plan.location(v, 25, PEDESTRIAN)["hazard_m"], 192)
-        self.assertEqual(plan.route(1).position(40), 188)
-        self.assertEqual(plan.route(3).position(40), 196)
+            self.assertEqual(plan.location(v, 30, PEDESTRIAN)["hazard_m"], 192)
+        self.assertEqual(plan.route(1).position(40), 170)
+        self.assertEqual(plan.route(3).position(40), 214)
         for bad in (float("nan"), 0, 5001):
             with self.assertRaises(ValueError):
                 replace(plan, radius=bad)
@@ -66,6 +67,17 @@ class RoadTests(unittest.TestCase):
         self.assertEqual(self.decide(score=.56).code, "WEAK")
         self.assertIsNone(self.agent.current_warning(100))
 
+    def test_crossing_reports_in_both_directions_and_uncertain_location(self):
+        plan = PRESETS[DEFAULT_PRESET]
+        for sender, receiver, at in ((1, 3, 25.75), (3, 1, 29.54)):
+            self.agent = FleetAgent(receiver)
+            self.assertTrue(plan.nearby(sender, receiver, at))
+            self.assertEqual(self.decide(sender, plan, at=at).action, "WARN")
+        # A fixed sight estimate can place a moving person just behind the receiver.
+        near = RoadPlan((Route(20, 0, 1, "1"), Route(2, 0, 1, "1"), Route(35, 0, -1, "2")))
+        self.assertEqual(self.decide(3, near, track=8).code, "NEAR_CROSSING")
+        self.assertEqual(self.decide(3, near, track=9, kind=POTHOLE).code, "PAST")
+
     def test_intersection_range_arbitrary_bearing_and_passed_warning(self):
         plan = next(p for name, p in PRESETS.items() if name.startswith("Cross traffic"))
         self.assertFalse(plan.nearby(1, 3, 0))
@@ -81,6 +93,7 @@ class RoadTests(unittest.TestCase):
 
     def test_range_is_independent_of_relevance(self):
         self.assertEqual(self.decide(3, kind=POTHOLE).code, "LANE")
+        self.assertEqual(self.decide(3, kind=POTHOLE).action, "MONITOR")
         self.assertEqual(self.decide(3, plan=replace(CROSSING, crossing=False)).code, "LANE")
         self.assertEqual(self.decide(kind=VEHICLE).code, "RELATIVE")
         self.assertEqual(self.decide(kind=VEHICLE, rapid=True, update=True, at=.2).action, "WARN")
@@ -185,12 +198,17 @@ class FleetTests(unittest.TestCase):
             self.step(.2)
         self.assertEqual(len(first.delivered), 1)
         self.assertEqual(next(iter(opposing.agent.decisions.values())).code, "LANE")
+        self.assertEqual(opposing.driver_monitor["hazard_type"], POTHOLE)
+        self.assertIsNone(opposing.driver_warning)
         expires = next(iter(follower.agent.active.values()))[0]
         self.step(.35)
         self.assertEqual(len(first.delivered), 2)
         self.assertEqual(len(follower.received), 1)
+        self.assertTrue(opposing.driver_monitor)
         self.assertEqual(first.delivery[follower.driver_warning["message_id"]].attempts, 2)
         self.assertEqual(next(iter(follower.agent.active.values()))[0], expires)
+        self.step(2.1)
+        self.assertIsNone(opposing.driver_monitor)
 
     def test_join_leave_while_playing_and_late_packets(self):
         first, follower, third = self.start()
@@ -267,6 +285,7 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(len(first.sent), 1)
         self.assertTrue(follower.driver_warning)
         self.assertFalse(third.received)
+        self.assertEqual(first.out_of_range[3]["hazard_type"], PEDESTRIAN)
         self.room.control(True)
         self.step(2.5)
         first.publish(detection(POTHOLE, at=2.5))
@@ -283,7 +302,7 @@ class FleetTests(unittest.TestCase):
         self.assertEqual({(r["sender"], r["receiver"]) for r in rows},
                          {(1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2)})
         self.assertTrue(all(r["status"] == "Delivered" for r in rows))
-        for v, action in ((2, "WARN"), (3, "IGNORE")):
+        for v, action in ((2, "WARN"), (3, "MONITOR")):
             self.assertTrue(any(r["hazard_type"] == POTHOLE and r["receiver"] == v
                                 and r["receiver_action"] == action for r in rows))
 

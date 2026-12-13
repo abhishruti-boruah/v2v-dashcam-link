@@ -6,9 +6,10 @@ from tempfile import TemporaryDirectory
 
 import cv2
 
-from semantic_hazard_detection import FORWARD_LEFT, FORWARD_RIGHT, FORWARD_TOP
+from road_classes import category
+from semantic_hazard_detection import FORWARD_LEFT, FORWARD_RIGHT, FORWARD_TOP, forward_limits
 from video_clips import bounds
-from video_hazards import ALERT_REASONS, DESCRIPTIONS
+from video_hazards import ALERT_REASONS, DESCRIPTIONS, HAZARDS
 
 
 FIELDS = ("round", "sender", "receiver", "clip", "frame", "video_time_s", "object_type",
@@ -99,16 +100,18 @@ def preview_frame(clip, row, max_width, max_height):
     scale = min(max_width / w, max_height / h)
     image = cv2.resize(frame, (max(1, round(w * scale)), max(1, round(h * scale))),
                        interpolation=cv2.INTER_AREA)
-    # Mark the usual forward region only on the still preview.
+    # Mark the selected object's forward region only on the still preview.
     height, width = image.shape[:2]
     left, right = round(width * FORWARD_LEFT), round(width * FORWARD_RIGHT)
     top = round(height * FORWARD_TOP)
+    kind = HAZARDS.get(category(row["object_type"]))
     for color, thickness in (((40, 36, 28), 2), ((255, 248, 236), 1)):
         for x in range(left, right, 9):
             cv2.line(image, (x, top), (min(x + 4, right), top), color, thickness)
         for y in range(top, height, 9):
-            for x in (left, right):
-                cv2.line(image, (x, y), (x, y + 4), color, thickness)
+            y2 = min(height - 1, y + 4)
+            for x, x2 in zip(forward_limits(y / height, kind), forward_limits(y2 / height, kind)):
+                cv2.line(image, (round(x * width), y), (round(x2 * width), y2), color, thickness)
     x1, y1, x2, y2 = [round(x * scale) for x in row["bbox_px"]]
     color = (178, 234, 61) if row["status"] == "Monitoring" else (39, 179, 255)
     cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)

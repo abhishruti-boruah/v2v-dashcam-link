@@ -44,11 +44,7 @@ def detector_with_weights(path):
         raise SystemExit(f"{path.name} has no matching road classes.")
     aliases = {"pedestrian": "person", "potholes": "pothole", "d40": "pothole"}
     labels = {i: aliases.get(name, name) for i, name in labels.items()}
-    base = Detector()
-    base.networks = [
-        (net, {i: name for i, name in names.items() if name not in labels.values()}, threshold)
-        for net, names, threshold in base.networks if set(names.values()).difference(labels.values())
-    ]
+    base = Detector(excluded_labels=labels.values())
 
     def detect(frame):
         yield from base(frame)

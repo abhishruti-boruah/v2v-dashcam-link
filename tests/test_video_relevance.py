@@ -31,7 +31,7 @@ class RelevanceTests(unittest.TestCase):
         reverse = RelevanceAgent(1, "V2_LEADS")
         self.assertEqual(reverse.evaluate(report(sender=2, receiver=1), 100.1).action, "WARN")
         adjacent = RelevanceAgent(2, "ADJACENT")
-        self.assertEqual(adjacent.evaluate(report(kind="pothole"), 100.1).action, "IGNORE")
+        self.assertEqual(adjacent.evaluate(report(kind="pothole"), 100.1).action, "MONITOR")
 
     def test_sender_evidence_and_receiver_thresholds(self):
         examples = [

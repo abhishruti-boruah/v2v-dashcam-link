@@ -6,8 +6,10 @@ Double-click **V2V Dashcam Link.exe** for the local two- and three-vehicle upgra
 
 1. Click **3 vehicles**. Keep **One laptop · V1 + V2 + V3** selected.
 2. For a quick check, leave **Damaged road**, **Crossing** and **Highway** selected. You can also pick recordings in the project's `Videos` folder from the lists, or click **Choose video…** to open other files. Each vehicle needs a different recording. Imported videos are scanned once and the results are cached locally.
-3. Select **V2 follows V1 · V3 oncoming** and click **Play all three videos**. Each camera shows the vehicles currently in radio range. In the default demo V2 can warn about V1's pothole while V3 ignores the same report because it affects a different lane.
+3. For the three bundled examples, select **V2 follows V1 · V3 oncoming** and click **Play all three videos**. V2 can warn about V1's pothole while V3 monitors the report from the other lane. For the 40-second recordings, use the default **40 s crossing · opposite directions** with `V1_Leader(1).mp4`, `V2_Follower(1).mp4` and `V3_Opposite (1).mp4`, respectively. Its 300 m radio range and simulated stops on either side of the crossing keep V1 and V3 in contact while the pedestrian crosses.
 4. Press **Space** to pause or resume. Open **Review → Alert history** to see each route, score, delivery status and decision. Select a row for the reason and simulated distance. **Export CSV** saves the current view. **Setup → 2 vehicles** returns to the original pair mode.
+
+In a local replay of the three 40-second `(1)` recordings with the crossing preset, all 48 addressed reports were acknowledged. V2 warned for V1's pothole at 10.54 s. It monitored a second pothole at 19.33 s with a score of 57.74%, below the 60% warning threshold. V3 warned for V1's pedestrian reports at 17.00 s and 25.75 s. V1 warned for V3's pedestrian report at 29.54 s.
 
 ### See two reports become one driver warning
 
@@ -31,7 +33,9 @@ The cameras supply object detections. The road model supplies assumed positions.
 | Pedestrians affect all lanes | When checked, a pedestrian report applies across lanes on the same road axis, including traffic heading the other way. |
 | Match reports | Enables comparison of independent camera reports at the receiver. Uncheck to review decisions separately. |
 
-An **ACK** confirms that a recipient processed the message. Each recipient decides for itself. **IGNORE** covers a different road, a location already passed or another affected lane. **MONITOR** covers uncertain direction, ordinary closing motion, insufficient evidence, a low score or old information. **WARN** requires a relevant location ahead, compatible camera evidence, a score of at least 60% and an age bound of at most one second. The driver banner clears when the vehicle reaches the estimated location or at two seconds of age, even while paused.
+An **ACK** confirms that a recipient processed the message. **Out of range** on a sender's row means it detected a hazard when that peer was too far away to receive the report. Each recipient decides for itself. **IGNORE** covers a different road or a location already passed. **MONITOR** covers another affected lane on the same road, an uncertain direction, a nearby crossing reported just behind the receiver by an oncoming camera, ordinary closing motion, insufficient evidence, a low score or old information. **WARN** requires a relevant location ahead, compatible camera evidence, a score of at least 60% and an age bound of at most one second. The driver banner clears when the vehicle reaches the estimated location or at two seconds of age, even while paused.
+
+The three-vehicle driver panel shows the latest fresh **MONITOR** decision and its reason in the normal panel colour for up to two seconds. An active **WARN** takes priority and uses the amber banner.
 
 With matching enabled, the receiver looks for a single fresh report from a different camera with the same hazard class, road and affected lane within 8 m and 2 s. Vehicle reports must also agree on direction. A **MERGED** report supports an existing warning without triggering it again. Two weak reports cannot trigger a warning. If one is strong enough, the receiver can warn once and show both sources. Ambiguous matches stay separate for review. These are experimental rules for recorded footage.
 
@@ -83,8 +87,8 @@ Each vehicle runs the same [rule-based agent](05_Agentic_Reasoning/video_relevan
 | Decision | What the receiver does | Example |
 | --- | --- | --- |
 | **WARN** | Shows a temporary amber driver banner | The vehicle ahead reports a pedestrian entering the path, rapid vehicle approach or a pothole with sufficient evidence. |
-| **MONITOR** | Keeps the report for review without a banner | The route is unknown, the sender is behind, the score is low or the evidence is uncertain. |
-| **IGNORE** | Excludes the report from driver warnings and keeps a delivery record | The vehicles are on separate roads, or the sender reports a pothole in another lane. |
+| **MONITOR** | Keeps the report for review without a banner | The hazard is in another lane, the route is unknown, the sender is behind, the score is low or the evidence is uncertain. |
+| **IGNORE** | Excludes the report from driver warnings and keeps a delivery record | The vehicles are on separate roads. |
 
 Each active warning includes a suggested driver action. For an approaching vehicle, the banner reads “Check traffic ahead. Leave room to slow down.” For a possible pothole, it reads “Check the road surface. Slow down if safe.” The driver can revisit the suggestion under **Review → Alert history** after the banner clears. CSV exports include it in the `driver_advisory` column. The prototype displays these suggestions during video playback. The driver remains in control.
 
@@ -149,7 +153,9 @@ If the session stays on **Waiting**, check the host address and that the Wi-Fi a
 
 ## How a detection becomes a warning
 
-The import scanner runs the road-user and road-damage models on every frame. It displays detections from those models at scores of 0.25 or higher. A second pothole detector contributes boxes scoring above 0.60. When two pothole boxes overlap by more than 0.50 IoU, the higher-scoring box is kept. Warnings require qualifying observations of the same track in two consecutive frames. A change between car and truck labels preserves a vehicle’s motion history. The usual forward region covers objects centered between 35% and 65% of the image width with their bottom edge in the lower half. Vehicles approaching rapidly can qualify earlier.
+The import scanner checks the full frame with both pothole models. The road-damage detector also checks a cropped view of the lower road to recover holes missed in the full frame. That pass requires a score of 0.40, compared with 0.25 for its full-frame pass and 0.60 for the second model. A candidate must have pavement-like colour in at least 40% of its neighbourhood, using the central road in the same frame as the reference. This suppresses many grass and shoulder boxes. Differently coloured pavement and occlusions can still cause misses. Overlapping candidates above 0.45 IoU retain the highest-scoring box.
+
+Vehicles and people use the full-frame road-user model. A second model trained on Indian traffic can refine a vehicle label or supply a missed auto-rickshaw. Uncertain truck predictions with conflicting class evidence display as **vehicle**. Warnings require qualifying observations of the same track in two consecutive frames. Changes in vehicle subtype preserve its motion history. The usual forward region covers the central 35% to 65% of the image width with the object's bottom edge in the lower half. The pothole region widens toward the camera to cover damage near either wheel path. Vehicles approaching rapidly can qualify earlier.
 
 | Object | Minimum warning score | Additional evidence |
 | --- | --- | --- |
@@ -217,6 +223,8 @@ For optional LLM proposals, run a local Ollama server with an installed model an
 Each offline video run gets a new tracking directory under `03_Detection_Reports`. The app uses the verified three-category CSVs under `03_Detection_Reports/VideoIndex` for the bundled clips. The camera evaluation uses the most recent tracking run or bundled index for each clip.
 
 The app runs `Models/road_users.onnx`, exported from Ultralytics' pretrained `yolo11n.pt` at 640 pixels, for vehicles and people. It also runs `Models/pothole_demo.onnx`, a third-party YOLO11n road-damage model exported by Rishabh Aryan, and selects its `Pothole` class. The latter model's SHA-256 is `508ee3e7fa3c36a61e5ab5103202543a1bd1bd87dc7bd1d4ec0ef38ef4f024ff`. [Model source and validation results](https://github.com/Rishabh-bgp/machine-learning-part-3)
+
+`Models/indian_vehicles.onnx` is a 640-pixel ONNX export of IISc AIM’s pretrained UVH-26-MV-YOLOv11-S. Its classes include three-wheelers, SUVs, vans, trucks and buses. The app displays the three-wheeler class as **auto-rickshaw**. [Model card and weights](https://huggingface.co/iisc-aim/UVH-26) · [Export details and licenses](Models/indian_vehicles.LICENSE.txt)
 
 For imported footage, `Models/pothole_roads.onnx` adds a single-class YOLOv8s detector trained by Peter Haddad. It is the published `best.onnx` from revision `da7747eea7abb4319a0f55961f31809a16c1b10a`, SHA-256 `91dd7de7a110c61314ea19a958fcc85c7b3461cc6d60d87fefc08b41ac6e32c5`. Choosing a previously imported video rebuilds its index once after this update. [Model card and weights](https://huggingface.co/peterhdd/pothole-detection-yolov8) · [Bundled license](Models/pothole_roads.LICENSE.txt)
 

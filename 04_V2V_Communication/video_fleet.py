@@ -176,6 +176,7 @@ class FleetPeer(ReportEndpoint):
         self.session = uuid4().hex
         self.agent = FleetAgent(vehicle)
         self.peer_decisions = {}
+        self.out_of_range = {}
         self.members = {}
         self.plan = self.room_id = None
         self.sequence = self.round = self.next_sync = 0
@@ -197,6 +198,16 @@ class FleetPeer(ReportEndpoint):
             return None
         mid = self.agent.current_warning(monotonic(), self.plan.route(self.vehicle), self.position)
         return self.received.get(mid)
+
+    @property
+    def driver_monitor(self):
+        if self.connected and self.received:
+            mid = next(reversed(self.received))
+            packet = self.received[mid]
+            if (self.agent.decisions[mid].action == "MONITOR"
+                    and monotonic() < packet["echo"] + MAX_REPORT_AGE_S):
+                return packet
+        return None
 
     def close(self):
         try:
@@ -246,6 +257,10 @@ class FleetPeer(ReportEndpoint):
         self.position, self.duration, self.last_tick = position, duration, now
         self.playing = data["playing"] and self.connected
 
+    def restart(self, round_number):
+        super().restart(round_number)
+        self.out_of_range.clear()
+
     def send(self, target, kind, **fields):
         packet = dict(protocol=PROTOCOL, room_id=self.room_id, round=self.round, kind=kind,
                       sender=self.vehicle, receiver=target, session=self.session,
@@ -259,7 +274,10 @@ class FleetPeer(ReportEndpoint):
             return
         location = self.plan.location(self.vehicle, at, event["hazard_type"])
         for target, member in self.members.items():
-            if target == self.vehicle or not self.plan.nearby(self.vehicle, target, at):
+            if target == self.vehicle:
+                continue
+            if not self.plan.nearby(self.vehicle, target, at):
+                self.out_of_range[target] = event
                 continue
             eid, mid = identifiers(self.session, self.round, event, target)
             if mid in self.sent:

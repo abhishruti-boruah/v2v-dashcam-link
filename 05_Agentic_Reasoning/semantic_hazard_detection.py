@@ -12,6 +12,7 @@ FORWARD_RIGHT = 0.65
 FORWARD_TOP = 0.50
 HAZARD_TYPE = "POSSIBLE_CLOSING_VEHICLE_AHEAD"
 PEDESTRIAN_HAZARD = "POSSIBLE_PEDESTRIAN_AHEAD"
+POTHOLE_HAZARD = "POSSIBLE_POTHOLE_AHEAD"
 PEDESTRIAN_LOOKBACK = 5
 HAZARD_COLUMNS = ("track_id", "assessment")
 MOTION_COLUMNS = (
@@ -37,11 +38,16 @@ def read_report(path, required_columns):
         yield from rows
 
 
-def in_forward_region(center_x, bottom_y, width, height):
-    return (
-        width * FORWARD_LEFT <= center_x <= width * FORWARD_RIGHT
-        and height * FORWARD_TOP <= bottom_y <= height
-    )
+def forward_limits(bottom_fraction, hazard_type=None):
+    # The near road occupies more of the image as pavement approaches the camera.
+    # Keep pedestrians and vehicles on their existing motion/forward checks.
+    margin = 0.40 * max(0, bottom_fraction - FORWARD_TOP) if hazard_type == POTHOLE_HAZARD else 0
+    return FORWARD_LEFT - margin, FORWARD_RIGHT + margin
+
+
+def in_forward_region(center_x, bottom_y, width, height, hazard_type=None):
+    left, right = forward_limits(bottom_y / height, hazard_type)
+    return width * left <= center_x <= width * right and height * FORWARD_TOP <= bottom_y <= height
 
 
 def in_rapid_approach_region(center_x, bottom_y, box_width, box_height, width, height):
@@ -131,7 +137,7 @@ class ForwardEvidence:
         entering = self.hazard_type == PEDESTRIAN_HAZARD and self.pedestrian_entering_region(
             row, track_id, frame, center_x, bottom_y,
         )
-        if in_forward_region(center_x, bottom_y, self.width, self.height):
+        if in_forward_region(center_x, bottom_y, self.width, self.height, self.hazard_type):
             reason = "FORWARD"
         elif entering:
             reason = "CROSSING"

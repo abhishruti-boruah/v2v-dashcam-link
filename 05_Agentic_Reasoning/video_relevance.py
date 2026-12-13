@@ -23,7 +23,7 @@ ROAD_CONTEXTS = {
 MAX_WARN_AGE_S = 1.0
 POLICY = {
     "OTHER_ROAD": ("IGNORE", "The vehicles are on separate roads"),
-    "OTHER_LANE": ("IGNORE", "The pothole is reported in a different lane"),
+    "OTHER_LANE": ("MONITOR", "Same road. The pothole is reported in another lane"),
     "UNKNOWN_ROUTE": ("MONITOR", "A shared route has not been established"),
     "BESIDE": ("MONITOR", "The report comes from another lane"),
     "BEHIND": ("MONITOR", "The sender is behind this vehicle"),
@@ -92,7 +92,7 @@ def consistent_evidence(packet):
     left, top, right, bottom = packet["bbox_px"]
     center = (left + right) / 2
     if code == "FORWARD":
-        return in_forward_region(center, bottom, width, height)
+        return in_forward_region(center, bottom, width, height, kind)
     if code == "CROSSING":
         return overlaps_crossing_region(left, top, right, bottom, width, height)
     return code == "RAPID" and in_rapid_approach_region(

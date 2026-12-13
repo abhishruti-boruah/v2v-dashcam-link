@@ -5,7 +5,7 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-from fleet_road import PRESETS, VEHICLES, RoadPlan, Route
+from fleet_road import DEFAULT_PRESET, PRESETS, VEHICLES, RoadPlan, Route
 from video_hazards import DESCRIPTIONS
 from video_clips import CLIPS
 from video_widgets import (AMBER, BACKGROUND, FONT, GREEN, INACTIVE, MUTED, PANEL, TEXT,
@@ -37,7 +37,7 @@ class FleetSetup:
         self.app = app
         self.video_folder = video_folder
         self.role = tk.StringVar(value=next(iter(ROLES)))
-        self.preset = tk.StringVar(value=next(iter(PRESETS)))
+        self.preset = tk.StringVar(value=DEFAULT_PRESET)
         self.rows = {v: [tk.StringVar() for _ in range(7)] for v in VEHICLES}
         self.radius = tk.StringVar()
         self.crossing = tk.BooleanVar()
@@ -224,8 +224,10 @@ class FleetPanel:
             self.position.configure(text=f"{r.road}  ·  Lane {r.lane} {heading}  ·  {r.position(link.position):.0f} m"
                                          f"    |    In range   {', '.join(near) or 'None'}")
         active = link.driver_warning
+        monitor = None if active else link.driver_monitor
         state = (link.room_id, link.round, link.connected, len(link.sent), len(link.received),
-                 len(link.delivered), len(link.pending), active and active["message_id"])
+                 len(link.delivered), len(link.pending), active and active["message_id"], monitor and monitor["message_id"],
+                 tuple((n, e["track_id"], e["frame"]) for n, e in link.out_of_range.items()))
         if self.last_state == state:
             return
         self.last_state = state
@@ -235,6 +237,11 @@ class FleetPanel:
             self.driver.configure(bg=AMBER, fg=BACKGROUND,
                                   text=f"WARN   ·   {DESCRIPTIONS[active['hazard_type']]}   ·   {sources}\n"
                                        f"{link.agent.decisions[mid].driver_advisory}")
+        elif monitor:
+            decision = link.agent.decisions[monitor["message_id"]]
+            self.driver.configure(bg=INACTIVE, fg=TEXT,
+                                  text=f"MONITOR   ·   {DESCRIPTIONS[monitor['hazard_type']]}   ·   V{monitor['sender']}\n"
+                                       f"{decision.reason}")
         else:
             last = next((p for mid, p in reversed(link.received.items())
                          if link.agent.decisions[mid].action == "WARN"), None)
@@ -247,7 +254,10 @@ class FleetPanel:
             events = link.sent if outgoing else link.received
             event = next((p for p in reversed(events.values()) if p["sender"] == a and p["receiver"] == b), None)
             text = f"V{a} → V{b}    "
-            if event:
+            skipped = link.out_of_range.get(n) if outgoing else None
+            if skipped and (not event or skipped["frame"] > event["frame"]):
+                text += f"{skipped['object_type']}   ·   {skipped['video_time_s']:.2f} s   ·   Out of range"
+            elif event:
                 mid = event["message_id"]
                 decision = link.peer_decisions.get(mid) if outgoing else link.agent.decisions[mid]
                 result = decision.action if decision else ("Pending" if mid in link.pending else "Unconfirmed")

@@ -101,6 +101,7 @@ class RoadPlan:
         return cls(routes, data.get("radius"), data.get("crossing"), data.get("match"))
 
 
+DEFAULT_PRESET = "40 s crossing · opposite directions"
 PRESETS = {
     "V2 follows V1 · V3 oncoming": RoadPlan((
         Route(20, 6, 1, "1"), Route(2, 6, 1, "1"), Route(96, 6, -1, "2"))),
@@ -108,9 +109,10 @@ PRESETS = {
         Route(20, 6, 1, "1"), Route(14, 6, 1, "1"), Route(2, 6, 1, "1"))),
     "Convoy · V1, then V3, then V2": RoadPlan((
         Route(26, 6, 1, "1"), Route(2, 6, 1, "1"), Route(18, 6, 1, "1"))),
-    "40 s crossing · opposite directions": RoadPlan((
-        Route(20, 6, 1, "1", 22, "A", 26), Route(2, 6, 1, "1", 22, "A", 27),
-        Route(364, 6, -1, "2", 22, "A", 26))),
+    DEFAULT_PRESET: RoadPlan((
+        # The two oncoming cameras stop one sight distance either side of the crossing at 192 m.
+        Route(20, 6, 1, "1", 22, "A", 23), Route(2, 6, 1, "1", 22, "A", 24),
+        Route(364, 6, -1, "2", 22, "A", 23)), radius=300),
     "V2 ahead · V3 in the next lane": RoadPlan((
         Route(2, 6, 1, "1"), Route(20, 6, 1, "1"), Route(14, 6, 1, "2"))),
     "Cross traffic · V3 from the west": RoadPlan((
@@ -121,7 +123,8 @@ PRESETS = {
 RULES = {
     "ROAD": ("IGNORE", "Different road"),
     "PAST": ("IGNORE", "The reported location is behind this vehicle"),
-    "LANE": ("IGNORE", "Another lane is affected"),
+    "LANE": ("MONITOR", "Same road. The reported hazard is in another lane"),
+    "NEAR_CROSSING": ("MONITOR", "Oncoming camera sees a pedestrian near this vehicle's estimated position"),
     "CROSS_TRAFFIC": ("MONITOR", "Different travel axis. A shared hazard is uncertain"),
     "HEADING": ("MONITOR", "Closing motion concerns the opposite direction"),
     "RELATIVE": ("MONITOR", "Closing motion may concern only the sender"),
@@ -256,6 +259,9 @@ class FleetAgent:
             code = "ROAD"
         elif axis != route.axis:
             code = "CROSS_TRAFFIC"
+        elif (kind == PEDESTRIAN and packet["lane"] == "All" and packet["heading"] != route.heading
+              and -plan.route(sender).sight <= distance <= 0):
+            code = "NEAR_CROSSING"
         elif distance <= 0:
             code = "PAST"
         elif packet["lane"] not in ("All", route.lane):
