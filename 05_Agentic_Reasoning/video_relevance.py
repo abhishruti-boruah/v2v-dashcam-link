@@ -16,8 +16,20 @@ ROAD_CONTEXTS = {
     "V1_LEADS": "V2 follows V1 in the same lane",
     "V2_LEADS": "V1 follows V2 in the same lane",
     "ADJACENT": "Different lanes on the same road",
+    "V1_LEFT": "V1 in the lane left of V2 (same heading)",
+    "V1_RIGHT": "V1 in the lane right of V2 (same heading)",
     "SEPARATE": "Separate roads",
 }
+
+
+def pair_sender_direction(context, sender):
+    if context in ("V1_LEADS", "V2_LEADS"):
+        position = "ahead" if context == f"V{sender}_LEADS" else "behind"
+        return f"{position} · same lane"
+    if context in ("V1_LEFT", "V1_RIGHT"):
+        left = (context == "V1_LEFT") == (sender == 1)
+        return f"{'left' if left else 'right'} · other lane"
+    return {"ADJACENT": "other lane · side unknown", "SEPARATE": "different road"}.get(context, "direction unknown")
 
 # Prototype settings, not calibrated estimates of collision risk.
 MAX_WARN_AGE_S = 1.0
@@ -149,7 +161,7 @@ class RelevanceAgent:
             return "OTHER_ROAD"
         if self.context == "UNKNOWN":
             return "UNKNOWN_ROUTE"
-        if self.context == "ADJACENT":
+        if self.context in ("ADJACENT", "V1_LEFT", "V1_RIGHT"):
             return "OTHER_LANE" if hazard == HAZARDS["pothole"] else "BESIDE"
         if not self.wants_updates:
             return "BEHIND"

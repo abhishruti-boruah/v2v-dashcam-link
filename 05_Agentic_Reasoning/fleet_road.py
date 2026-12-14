@@ -5,7 +5,7 @@ demo inputs, never inferred GPS measurements or labels for hazards.
 """
 
 from dataclasses import dataclass, astuple
-from math import cos, dist, isfinite, radians, sin
+from math import atan2, cos, degrees, dist, isfinite, radians, sin
 
 from cooperative_fusion import MAX_REPORT_AGE_S
 from road_messages import ASSOCIATION_DISTANCE_M, ASSOCIATION_TIME_S
@@ -81,6 +81,27 @@ class RoadPlan:
 
     def nearby(self, a, b, seconds):
         return dist(self.route(a).point(seconds), self.route(b).point(seconds)) <= self.radius
+
+    def sender_direction(self, sender, receiver, seconds):
+        """Describe the sending camera in the receiver's frame at the report time."""
+        source, ego = self.route(sender), self.route(receiver)
+        if source.axis == ego.axis and source.road == ego.road:
+            forward = ego.heading * (source.position(seconds) - ego.position(seconds))
+            along = "ahead" if forward > 0.01 else "behind" if forward < -0.01 else ""
+            if source.lane == ego.lane:
+                return f"{along or 'level'} · same lane"
+            # Lane numbers increase to the right looking along the positive road axis.
+            lane_delta = ego.heading * (int(source.lane) - int(ego.lane))
+            side = "right" if lane_delta > 0 else "left"
+            return f"{along + '-' if along else ''}{side} · other lane"
+        x, y = source.point(seconds)
+        ex, ey = ego.point(seconds)
+        road = "different road" if source.road != ego.road else "cross traffic"
+        if dist((x, y), (ex, ey)) < 0.01:
+            return f"level · {road}"
+        angle = degrees(atan2(x - ex, y - ey)) - ego.bearing
+        sectors = ("ahead", "ahead-right", "right", "behind-right", "behind", "behind-left", "left", "ahead-left")
+        return f"{sectors[int((angle + 22.5) % 360 // 45)]} · {road}"
 
     def location(self, sender, seconds, hazard):
         route = self.route(sender)

@@ -4,7 +4,7 @@ import unittest
 
 import v2v_demo
 from video_hazards import HAZARDS
-from video_relevance import RelevanceAgent, RelevanceDecision
+from video_relevance import RelevanceAgent, RelevanceDecision, pair_sender_direction
 
 
 def report(mid="a", kind="pedestrian", **changes):
@@ -16,9 +16,18 @@ def report(mid="a", kind="pedestrian", **changes):
 
 
 class RelevanceTests(unittest.TestCase):
+    def test_pair_sender_direction_uses_the_selected_relationship(self):
+        for context, sender, direction in (
+            ("V1_LEADS", 2, "behind · same lane"), ("V2_LEADS", 2, "ahead · same lane"),
+            ("V1_LEFT", 1, "left · other lane"), ("V1_LEFT", 2, "right · other lane"),
+            ("V1_RIGHT", 1, "right · other lane"), ("ADJACENT", 2, "other lane · side unknown"),
+            ("SEPARATE", 1, "different road"), ("UNKNOWN", 1, "direction unknown"),
+        ):
+            self.assertEqual(pair_sender_direction(context, sender), direction)
+
     def test_direction_and_road_relationship(self):
         for context, expected in (("UNKNOWN", "MONITOR"), ("V1_LEADS", "WARN"),
-                                  ("V2_LEADS", "MONITOR"), ("ADJACENT", "MONITOR"),
+                                  ("V2_LEADS", "MONITOR"), ("ADJACENT", "MONITOR"), ("V1_LEFT", "MONITOR"),
                                   ("SEPARATE", "IGNORE")):
             with self.subTest(context=context):
                 agent = RelevanceAgent(2, context)

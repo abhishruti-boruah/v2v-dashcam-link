@@ -38,6 +38,8 @@ This example uses a separate highway recording as V3. The two pedestrian reports
 
 ### How the three-vehicle demo works
 
+Each received report identifies the sender from the receiving driver's perspective at the time of the report. For example, V2 can see **From V1 · ahead · same lane** or **From V3 · ahead-right · other lane**. The direction describes the reporting camera. The hazard has its own location. These labels also appear in Alert history and the CSV export. For parallel lanes on the same simulated road, lane numbers increase to the right when facing the road's positive axis (north on a north–south road, east on an east–west road). For crossing roads the player uses the simulated positions and the receiver's heading. In two-vehicle mode the road relationship selected in Setup supplies the label. Select which car is on the left or right if you know the lane arrangement.
+
 The cameras supply object detections. The road model supplies assumed positions. The three bundled clips show different roads. For a meaningful comparison of views, use time-aligned recordings and set the simulated routes to fit the scene. The player does not extract GPS, lane, heading or object distance from video.
 
 | Setting | Meaning |

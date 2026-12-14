@@ -26,6 +26,16 @@ def detection(kind=PEDESTRIAN, track=7, score=.82, at=0, rapid=False, update=Fal
 
 
 class RoadTests(unittest.TestCase):
+    def test_sender_direction_uses_vehicle_positions_at_event_time(self):
+        self.assertEqual(CROSSING.sender_direction(1, 2, 0), "ahead · same lane")
+        self.assertEqual(CROSSING.sender_direction(2, 1, 0), "behind · same lane")
+        self.assertEqual(CROSSING.sender_direction(3, 1, 0), "ahead-right · other lane")
+        self.assertEqual(CROSSING.sender_direction(1, 3, 10), "behind-right · other lane")
+        other = replace(CROSSING, routes=(Route(20, 0, -1, "1"), Route(20, 0, -1, "2"), CROSSING.route(3)))
+        self.assertEqual(other.sender_direction(2, 1, 0), "left · other lane")
+        crossing = replace(other, routes=(Route(0, 0, 1, "1"), Route(-10, 0, 1, "1", road="B", axis=90), other.route(3)))
+        self.assertEqual(crossing.sender_direction(2, 1, 0), "left · different road")
+
     def setUp(self):
         self.agent = FleetAgent(2)
 
@@ -183,6 +193,7 @@ class FleetTests(unittest.TestCase):
             merged = [r for r in csv.DictReader(stream) if r["receiver_action"] == "MERGED"]
         self.assertEqual(len(merged), 1)
         self.assertEqual(merged[0]["sources"], "V1 + V3")
+        self.assertEqual(merged[0]["sender_direction"], "ahead-right · other lane")
         self.step(2.1)
         self.assertIsNone(follower.driver_warning)
         self.room.control(True, replay=True)

@@ -125,7 +125,7 @@ class FleetSetup:
             tk.Checkbutton(options, variable=var, text=name, bg=BACKGROUND, fg=TEXT, selectcolor=INACTIVE,
                            activebackground=BACKGROUND, activeforeground=GREEN, font=(FONT, -14)
                            ).pack(side="left", padx=(12, 0))
-        label(body, "Demo only   ·   Positions are simulated. The built-in videos show different roads.",
+        label(body, "Simulated positions and lanes   ·   Lane numbers increase to the right when facing north on a north–south road.",
               14, AMBER).pack(anchor="w", pady=3)
 
 
@@ -135,7 +135,7 @@ class FleetPanel:
         self.frame = self.last_state = None
         self.v = link.vehicle
         self.others = [v for v in VEHICLES if v != self.v]
-        self.card = tk.Frame(parent, bg=PANEL, width=width, height=width * 9 // 16 + 298)
+        self.card = tk.Frame(parent, bg=PANEL, width=width, height=width * 9 // 16 + 358)
         self.card.pack(side="left", padx=6, anchor="n")
         self.card.pack_propagate(False)
         header = tk.Frame(self.card, bg=PANEL)
@@ -149,7 +149,7 @@ class FleetPanel:
         self.counts = self.line(GREEN, True)
         self.position = self.line(MUTED)
         self.driver = self.line(TEXT, True)
-        self.driver.configure(bg=INACTIVE, height=2, padx=7, pady=5, justify="left")
+        self.driver.configure(bg=INACTIVE, height=3, padx=7, pady=5, justify="left")
         self.routes = {}
         for outgoing in (True, False):
             self.line(GREEN if outgoing else AMBER, True).configure(
@@ -187,16 +187,21 @@ class FleetPanel:
         if self.last_state == state:
             return
         self.last_state = state
+        report = active or monitor
+        if report:
+            sender = report["sender"]
+            origin = link.plan.sender_direction(sender, v, report["video_time_s"])
+            source_line = f"From V{sender} · {origin}"
         if active:
             mid = active["message_id"]
             sources = " + ".join(f"V{s}" for s in link.agent.support[mid])
             self.driver.configure(bg=AMBER, fg=BACKGROUND,
                                   text=f"WARN   ·   {DESCRIPTIONS[active['hazard_type']]}   ·   {sources}\n"
-                                       f"{link.agent.decisions[mid].driver_advisory}")
+                                       f"{source_line}\n{link.agent.decisions[mid].driver_advisory}")
         elif monitor:
             decision = link.agent.decisions[monitor["message_id"]]
             self.driver.configure(bg=INACTIVE, fg=TEXT,
-                                  text=f"MONITOR   ·   {DESCRIPTIONS[monitor['hazard_type']]}   ·   V{monitor['sender']}\n"
+                                  text=f"MONITOR   ·   {DESCRIPTIONS[monitor['hazard_type']]}\n{source_line}\n"
                                        f"{decision.reason}")
         else:
             last = next((p for mid, p in reversed(link.received.items())
@@ -220,6 +225,8 @@ class FleetPanel:
                 if outgoing and mid in link.delivered:
                     result = "ACK " + result
                 text += f"{event['object_type']} #{event['track_id']}   ·   {event['video_time_s']:.2f} s   ·   {result}"
+                if not outgoing:
+                    text += f"\nFrom V{a} · {link.plan.sender_direction(a, b, event['video_time_s'])}"
             else:
                 text += "No reports yet"
-            line.configure(text=text, fg=TEXT if event else MUTED)
+            line.configure(text=text, fg=TEXT if event else MUTED, justify="left")

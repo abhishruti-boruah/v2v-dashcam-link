@@ -10,13 +10,14 @@ from road_classes import category
 from semantic_hazard_detection import FORWARD_LEFT, FORWARD_RIGHT, FORWARD_TOP, forward_limits
 from video_clips import bounds
 from video_hazards import ALERT_REASONS, DESCRIPTIONS, HAZARDS
+from video_relevance import pair_sender_direction
 
 
 FIELDS = ("round", "sender", "receiver", "clip", "frame", "video_time_s", "object_type",
           "track_id", "confidence", "status", "reason", "attempts", "ack_ms", "hazard_type", "message_id",
           "x_min", "y_min", "x_max", "y_max", "receiver_action", "receiver_reason",
           "road_context", "age_bound_ms", "driver_advisory", "event_id", "is_update",
-          "road", "lane", "heading", "bearing_deg", "hazard_m", "distance_ahead_m", "sources")
+          "road", "lane", "heading", "bearing_deg", "hazard_m", "distance_ahead_m", "sources", "sender_direction")
 
 
 def alert_rows(links):
@@ -36,6 +37,11 @@ def alert_rows(links):
                 decision = local_decisions.get(mid) or link.peer_decisions.get(mid)
                 if decision:
                     row.update(decision.fields())
+                    if row["road_context"] == "SIMULATED":
+                        row["sender_direction"] = link.plan.sender_direction(packet["sender"], packet["receiver"],
+                                                                            packet["video_time_s"])
+                    else:
+                        row["sender_direction"] = pair_sender_direction(row["road_context"], packet["sender"])
                 if outgoing:
                     delivery = link.delivery[mid]
                     row["attempts"] = delivery.attempts

@@ -20,7 +20,7 @@ from video_clips import CLIPS, CameraPlayback, prepare_clip, project_videos, rec
 from video_hazards import DESCRIPTIONS, HAZARDS
 from video_peer import PORT, VideoPeer
 from video_review import alert_rows, export_rows, observation_rows, preview_frame
-from video_relevance import ROAD_CONTEXTS
+from video_relevance import ROAD_CONTEXTS, pair_sender_direction
 from video_fleet import FleetPeer, VideoRoom
 from fleet_ui import FleetPanel, FleetSetup, combo
 from video_widgets import (AMBER, BACKGROUND, FONT, GREEN, INACTIVE, MUTED, PANEL, TEXT,
@@ -61,7 +61,7 @@ class CameraPanel:
         self.observed = label(card, "", 15, GREEN, True)
         self.observed.pack(anchor="w", padx=14, pady=(7, 0))
         self.driver = label(card, "", 16, MUTED, True)
-        self.driver.configure(padx=10, pady=5, height=2, wraplength=max(380, width - 42), justify="left")
+        self.driver.configure(padx=10, pady=5, height=3, wraplength=max(380, width - 42), justify="left")
         self.driver.pack(fill="x", padx=10, pady=(6, 0))
         self.outgoing = self.alert_row(card, f"V{link.vehicle}  →  V{link.peer_id}", GREEN)
         tk.Frame(card, bg=INACTIVE, height=1).pack(fill="x", padx=14)
@@ -102,7 +102,8 @@ class CameraPanel:
         if active:
             decision = link.agent.decisions[active["message_id"]]
             self.driver.configure(bg=AMBER, fg=BACKGROUND, text=(
-                f"V{link.vehicle} driver · WARN · {DESCRIPTIONS[active['hazard_type']]} from V{link.peer_id}\n"
+                f"V{link.vehicle} driver · WARN · {DESCRIPTIONS[active['hazard_type']]}\n"
+                f"From V{link.peer_id} · {pair_sender_direction(decision.context, link.peer_id)}\n"
                 f"{decision.driver_advisory}"
             ))
         else:
@@ -142,7 +143,9 @@ class CameraPanel:
         else:
             decision = self.link.agent.decisions[latest["message_id"]]
             title.configure(text=f"Received   ·   {name}   ·   {latest['video_time_s']:.2f} s")
-            detail.configure(text=f"V{self.link.vehicle} last decision   ·   {decision.action}   ·   {decision.reason}")
+            origin = pair_sender_direction(decision.context, latest["sender"])
+            detail.configure(text=f"From V{latest['sender']} · {origin}\n"
+                                  f"V{self.link.vehicle} last decision   ·   {decision.action}   ·   {decision.reason}")
             return
         title.configure(text=f"{status}   ·   {name}")
         total = f"{len(self.link.delivered)}/{len(events)} delivered"
@@ -305,9 +308,10 @@ class ReviewWindow:
             self.photo.configure(image="", text="The video stays on the other laptop.")
         lines = []
         if decision:
+            lines.append(f"From V{row['sender']} · {row['sender_direction']}")
             if row["road_context"] == "SIMULATED":
                 lines.append(f"Demo   ·   Road {row['road']}   ·   Lane {row['lane']}   ·   {row['hazard_m']} m")
-                lines.append(f"{row['sources']}   ·   Relative position {row['distance_ahead_m']:+.1f} m")
+                lines.append(f"{row['sources']}   ·   Hazard position {row['distance_ahead_m']:+.1f} m")
             else:
                 lines.append(f"Demo   ·   {ROAD_CONTEXTS[row['road_context']]}")
             lines.append(f"Sender   ·   {row['reason']}")
@@ -673,12 +677,12 @@ class VideoLinkApp:
         button(top, "Review", self.review).pack(side="right", padx=7)
         middle = tk.Frame(self.root, bg=BACKGROUND)
         middle.pack(padx=12)
-        max_width = min((self.screen_height - 486) * 16 // 9, (self.screen_width - 90) // len(self.links))
+        max_width = min((self.screen_height - 526) * 16 // 9, (self.screen_width - 90) // len(self.links))
         width = min(760 if not self.mode else 1040, max_width)
         panel = CameraPanel
         if self.fleet:
             panel = FleetPanel
-            width = min(990, max(310, (self.screen_height - 510) * 16 // 9),
+            width = min(990, max(310, (self.screen_height - 570) * 16 // 9),
                         (self.screen_width - 86) // len(self.links))
         self.panels = [panel(middle, link, width) for link in self.links]
         self.status = label(self.root, "", 15, MUTED)
