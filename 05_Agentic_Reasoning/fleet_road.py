@@ -10,7 +10,7 @@ from math import atan2, cos, degrees, dist, isfinite, radians, sin
 from cooperative_fusion import MAX_REPORT_AGE_S
 from road_messages import ASSOCIATION_DISTANCE_M, ASSOCIATION_TIME_S
 from video_hazards import HAZARDS, MIN_WARN_SCORE
-from video_relevance import (DRIVER_ADVISORIES, MAX_WARN_AGE_S, PRIORITY,
+from video_relevance import (DRIVER_ADVISORIES, MAX_WARN_AGE_S, PRIORITY, WARNING_DISPLAY_S,
                              consistent_evidence)
 
 VEHICLES = (1, 2, 3)
@@ -237,7 +237,7 @@ class FleetAgent:
         for key, observation in list(self.recent.items()):
             if now >= observation.expires:
                 del self.recent[key]
-        return max(self.active, key=lambda mid: (self.active[mid][1], self.active[mid][0]), default=None)
+        return max(self.active, key=lambda mid: self.active[mid][1], default=None)
 
     def _match(self, packet, plan):
         # Numeric track IDs are camera-local. Never associate two independent
@@ -319,7 +319,7 @@ class FleetAgent:
                 if matches:
                     matches[0].warning = mid
                 self.support[mid] = sources
-                self.active[mid] = (record.expires, PRIORITY[kind], packet["hazard_m"])
+                self.active[mid] = (now + WARNING_DISPLAY_S, PRIORITY[kind], packet["hazard_m"])
             self.recent[key] = record
         decision = FleetDecision(code, round(age * 1000), round(distance, 1), sources)
         self.decisions[mid] = decision

@@ -52,7 +52,7 @@ The cameras supply object detections. The road model supplies assumed positions.
 | Pedestrians affect all lanes | When checked, a pedestrian report applies across lanes on the same road axis, including traffic heading the other way. |
 | Match reports | Enables comparison of independent camera reports at the receiver. Uncheck to review decisions separately. |
 
-An **ACK** confirms that a recipient processed the message. **Out of range** on a sender's row means it detected a hazard when that peer was too far away to receive the report. Each recipient decides for itself. **IGNORE** covers a different road or a location already passed. **MONITOR** covers another affected lane on the same road, an uncertain direction, a nearby crossing reported just behind the receiver by an oncoming camera, ordinary closing motion, insufficient evidence, a low score or old information. **WARN** requires a relevant location ahead, compatible camera evidence, a score of at least 60% and an age bound of at most one second. The driver banner clears when the vehicle reaches the estimated location or at two seconds of age, even while paused.
+An **ACK** confirms that a recipient processed the message. **Out of range** on a sender's row means it detected a hazard when that peer was too far away to receive the report. Each recipient decides for itself. **IGNORE** covers a different road or a location already passed. **MONITOR** covers another affected lane on the same road, an uncertain direction, a nearby crossing reported just behind the receiver by an oncoming camera, ordinary closing motion, insufficient evidence, a low score or old information. **WARN** requires a relevant location ahead, compatible camera evidence, a score of at least 60% and an age bound of at most one second. An accepted warning stays eligible for display for five seconds on the receiver clock, even while playback is paused. It clears earlier if the vehicle reaches the estimated hazard location.
 
 The three-vehicle driver panel shows the latest fresh **MONITOR** decision and its reason in the normal panel colour for up to two seconds. An active **WARN** takes priority and uses the amber banner.
 
@@ -87,7 +87,7 @@ The times and scores in the saved replay below were recorded with the original t
 | Pothole #19 | 18.33 s · 41.84% | 18.71 s · 77.37% |
 | Pedestrian #29 | 29.08 s · 59.06% | [29.21 s · 62.71%](03_Detection_Reports/Review/update-702.png) |
 
-The [local replay](03_Detection_Reports/Review/40s-demo.csv) delivered ten initial messages and two updates. After the amber banner expires, the last warning and its video time remain visible in grey. At 32 seconds the pedestrian warning has already expired. These results describe this pair of clips and do not establish real-world hazard detection accuracy.
+The [local replay](03_Detection_Reports/Review/40s-demo.csv) delivered ten initial messages and two updates. After the amber banner expires, the last warning and its video time remain visible in grey. These results describe this pair of clips and do not establish real-world hazard detection accuracy.
 
 ## See V2 decide whether to warn its driver
 
@@ -113,7 +113,7 @@ Each active warning includes a suggested driver action. For an approaching vehic
 
 For this prototype, **WARN** requires a sender ahead in the same lane, a detector score of at least 60%, a compatible trigger and bounding box, and a report age bound of at most one second. A vehicle growing larger in the sender's view without the rapid approach evidence receives **MONITOR**. In different lanes, vehicle and pedestrian reports receive **MONITOR**. The receiver uses its own echoed heartbeat to bound report age. It rejects reports older than two seconds. The score is a detector output and these settings have not been calibrated for driving.
 
-The banner clears when the age bound reaches two seconds. Repeated packets reuse the first decision. A second pothole report while a pothole warning is active receives **MONITOR**. If multiple warnings are active, the banner prioritizes pedestrians, then vehicles, then potholes. Review retains each decision until replay or setup.
+Each accepted warning expires five seconds after the receiver approves it. Duplicate packets keep the original expiry. A second pothole report while a pothole warning is active receives **MONITOR**. In both playback modes, a higher-priority warning interrupts immediately. Pedestrians take priority over vehicles, then potholes. Equal-priority warnings are shown in arrival order while their own five-second timers are still running. Review retains each decision until replay or setup.
 
 The two-process UDP test on one laptop used the clips above. V1 sent four reports and V2 sent one in each run. The test checks decisions and delivery on these recordings.
 

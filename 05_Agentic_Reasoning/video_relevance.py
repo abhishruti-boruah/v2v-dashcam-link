@@ -33,6 +33,7 @@ def pair_sender_direction(context, sender):
 
 # Prototype settings, not calibrated estimates of collision risk.
 MAX_WARN_AGE_S = 1.0
+WARNING_DISPLAY_S = 5.0
 POLICY = {
     "OTHER_ROAD": ("IGNORE", "The vehicles are on separate roads"),
     "OTHER_LANE": ("MONITOR", "Same road. The pothole is reported in another lane"),
@@ -136,7 +137,8 @@ class RelevanceAgent:
         for mid, (until, _) in list(self.active.items()):
             if until <= now:
                 del self.active[mid]
-        return max(self.active, key=lambda mid: (self.active[mid][1], self.active[mid][0]), default=None)
+        # Dictionary order keeps the first accepted warning for equal priorities.
+        return max(self.active, key=lambda mid: self.active[mid][1], default=None)
 
     def evaluate(self, packet, now):
         """Called only after transport, session and evidence freshness validation."""
@@ -152,7 +154,7 @@ class RelevanceAgent:
         self.decisions[mid] = decision
         if decision.action == "WARN":
             # A retry or delayed packet must never extend the original expiry.
-            self.active[mid] = (packet["echo"] + MAX_REPORT_AGE_S, PRIORITY[packet["hazard_type"]])
+            self.active[mid] = (now + WARNING_DISPLAY_S, PRIORITY[packet["hazard_type"]])
         return decision
 
     def _classify(self, packet, age):

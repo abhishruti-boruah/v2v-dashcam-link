@@ -69,8 +69,6 @@ class RelevanceTests(unittest.TestCase):
         agent = RelevanceAgent(2, "V1_LEADS")
         self.assertEqual(agent.evaluate(report(sent_at_s=999999), 101).action, "WARN")
         self.assertEqual(agent.evaluate(report("b"), 101.01).code, "AGE")
-        self.assertEqual(agent.current_warning(101.9), "a")
-        self.assertIsNone(agent.current_warning(102))
         self.assertEqual(agent.evaluate(report("c"), 102).action, "MONITOR")
         for now in (99, 102.1):
             with self.assertRaises(ValueError):
@@ -78,6 +76,8 @@ class RelevanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.evaluate(report("wrong", receiver=1), 100.5)
         self.assertEqual(set(agent.decisions), {"a", "b", "c"})
+        self.assertEqual(agent.current_warning(105.99), "a")
+        self.assertIsNone(agent.current_warning(106))
 
     def test_priority_repeat_potholes_and_reset(self):
         agent = RelevanceAgent(2, "V1_LEADS")
@@ -88,17 +88,26 @@ class RelevanceTests(unittest.TestCase):
         self.assertEqual(agent.evaluate(report("d", "pothole", echo=100.5), 100.6).code, "ROAD_CLUSTER")
         self.assertIs(agent.evaluate(report(echo=101.5), 101.6), person)
         for now, mid, advisory in (
-            (101.9, "a", "Watch for the pedestrian. Be ready to stop."),
-            (102.1, "b", "Check traffic ahead. Leave room to slow down."),
-            (102.3, "c", "Check the road surface. Slow down if safe."),
+            (105.09, "a", "Watch for the pedestrian. Be ready to stop."),
+            (105.1, "b", "Check traffic ahead. Leave room to slow down."),
+            (105.3, "c", "Check the road surface. Slow down if safe."),
         ):
             self.assertEqual(agent.current_warning(now), mid)
             self.assertEqual(agent.decisions[mid].driver_advisory, advisory)
-        self.assertIsNone(agent.current_warning(102.5))
-        self.assertEqual(agent.evaluate(report("e", "pothole", echo=102.6), 102.7).action, "WARN")
+        self.assertIsNone(agent.current_warning(105.5))
+        self.assertEqual(agent.evaluate(report("e", "pothole", echo=105.6), 105.7).action, "WARN")
         agent.reset()
         self.assertFalse(agent.decisions)
-        self.assertIsNone(agent.current_warning(102.8))
+        self.assertIsNone(agent.current_warning(105.8))
+
+    def test_higher_priority_interrupts_and_equal_priority_waits(self):
+        agent = RelevanceAgent(2, "V1_LEADS")
+        agent.evaluate(report("hole", "pothole"), 100)
+        agent.evaluate(report("person", echo=101), 101)
+        agent.evaluate(report("next person", echo=102), 102)
+        self.assertEqual(agent.current_warning(102), "person")
+        self.assertEqual(agent.current_warning(106), "next person")
+        self.assertIsNone(agent.current_warning(107))
 
     def test_malformed_ack_has_no_decision(self):
         fields = {"code": "PERSON", "context": "V1_LEADS", "age_ms": 25}
